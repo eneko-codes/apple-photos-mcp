@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+## Data rule
+
+This server reads and changes the owner's photo library, so it can create, change and delete real photographs.
+
+Tests run against fakes: in-memory doubles, fixtures, data invented for the test. Never the owner's real photo library, and never out of convenience.
+
+Debugging against live data is legitimate, but it is the owner's call, not yours. Ask in chat as an explicit choice, saying exactly what you will run, which live data it would touch, and what it would create, change or delete and whether that is undoable. A yes covers that run only.
+
+Then take the gentlest route that answers it: read without writing; failing that, create your own asset or album and work on that; failing that, ask the owner for a throwaway one. Anything you create is named `TESTING: ...` and removed in the same session. Deleting a photograph is not undoable from here.
+
+## What this is
+
+PhotoKit only, through [PhotoKit](https://developer.apple.com/documentation/photokit). Consent key: `NSPhotoLibraryUsageDescription`. `NSPhotoLibraryAddUsageDescription` is deliberately absent: the server holds `.readWrite`.
+
+## Native surface not used
+
+Check here before proposing a tool.
+
+- Upload jobs (`PHAssetResourceUploadJob*`): they need a `com.apple.photos.background-upload` app extension.
+- Change and availability observers (`PHChange`, `registerChangeObserver`): callbacks do not fit request and response; `photos_list_changes` replaces them.
+- `PHLivePhoto`, player items, `AVAsset`, transient collections, `PHCachingImageManager`: in-memory objects or no result. `requestExportSession` is AVFoundation work.
+- `PHLivePhotoEditingContext`, `PHProject` changes, `exportedAssetID`: they need app code or an app extension.
+- `PHAssetResourceCreationOptions.shouldMoveFile`: it removes the source file, so a create switch would also delete.
+- `timeZone` of `PHAssetChangeRequest` and `PHAssetExtendedMetadata`, and `PHAssetEditOperation.setLivePhotoVideoPlaybackEnabled`: macOS 27.3 SDK only; CI builds with Xcode 27.2. `SourceLayoutTests` fails if they appear.
+- No public API at all: Recently Deleted, people, memories, creating shared albums, Photos' own search.
+
+## The one exception to "no logic of its own"
+
+`photos_list` takes an optional `query`, a text filter over `PHAssetExtendedMetadata` caption, keywords and originalFilename, ignoring case and diacritics, because PhotoKit has no predicate for text. It is the owner's approved exception and the only one: `SystemPhotosReader.searchAssets` runs after the typed predicate, album and hidden-asset options have narrowed the fetch, examines at most `Configuration.textSearchCeiling` assets in the listing's order within `Configuration.textSearchBudget`, and `PhotoTools.search` reports `Notice.scanStopped` or `Notice.partial` with the exact continuation. Never claim a total that was not counted. Rating, added date and location stay without a filter.
+
+## Architecture
+
+- Reading, editing and deleting are three source files and three protocols: `PhotosReading` (`SystemPhotosReader`), `PhotosEditing` (`SystemPhotosEditor`), `PhotosDeleting` (`SystemPhotosDeleter`). Every change request lives in the last two, and `SourceLayoutTests` fails when one appears elsewhere, when the editing file deletes, or when the deleting file creates or edits. The fake in the tests implements all three.
+- Every change runs through `ChangeBlock`: it checks `canPerform` first (a request Photos does not allow raises an Objective-C exception Swift cannot catch), resolves identifiers before the block and never nests a block. Each write is read back through `PhotosReading` and compared by the dispatcher, with `CollectionVerification` computing what an album or folder edit should leave; a mismatch is `ToolError.writeNotVerified`.
+- Access is asked for lazily. Handlers get a `CallSession` whose `reading`, `editing` and `deleting` are gated (`AccessGate`): the permission request happens at the first library call, after every argument has been parsed. `AccessOrderTests` fails when any tool asks earlier.
+- Hidden assets are reached only with `includeHiddenAssets=true`, including by identifier: `SystemPhotosReader.visibleAssets` sets the fetch option and also drops hidden assets itself, because `fetchAssets(withLocalIdentifiers:)` includes them by default, and `options(for:)` adds `isHidden == NO` to the predicate.
+- Filters are typed. `AssetKey` and `AlbumKey` are enums of the keys `PHFetchOptions` supports, each with the operand kind and operators it takes; `PhotoMapping.predicate` builds `NSPredicate` without a format string except the `mediaSubtypes` bit test. `PageOrder` breaks ties on equal sort values by `localIdentifier` so pages join.
+- Names are PhotoKit's. `PhotoNames` lists the Swift case names of every enumeration the tools read or write, `PhotoMapping` maps them to PhotoKit and back, and `ArgumentsTests` holds the two lists equal.
+- Object names live in `Naming`: an asset is its original file name, date and clipped caption, a collection is its path (`PhotoMapping.path` walks `fetchCollectionListsContaining`). `expected_name` is compared against the name as `Naming` builds it, so the name a result shows is the name a call needs.
+- Files go through `DownloadsFolder`, which canonicalises before comparing and refuses anything outside `~/Downloads`; the entitlement is the real limit. Exports are staged in `Configuration.stagingFolderName` inside Downloads and placed with `link` by `PhotoTools.publish`.
+- Images are requested synchronously on a thread of their own, so the main queue is not needed. `ImageDelivery` collects every answer Photos gives, keeps the first image against later empty callbacks and puts the reason for a missing image in words.
+- `PhotoTools.handle` abandons any call at `Configuration.callTimeout`; for a tool that writes, the error says the change may still land.

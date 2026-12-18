@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>apple-photos-mcp</string>
+	<key>CFBundleIdentifier</key>
+	<string>codes.eneko.apple-photos-mcp</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Lets Claude export photos and videos into your Downloads folder, and import and edit photos and videos from files there, through this local MCP server.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Lets Claude read and change the photo library on this Mac: list, view and export photos and videos, edit their properties, manage albums and folders, and delete what you ask it to. Each action is a separate tool that you can allow, ask about or prohibit in Claude.</string>
+</dict>
+</plist>
