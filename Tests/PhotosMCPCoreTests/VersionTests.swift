@@ -98,7 +98,7 @@ struct VersionTests {
     func ciRunner() throws {
         let workflow = try String(contentsOf: Self.root.appending(path: ".github/workflows/ci.yml"), encoding: .utf8)
         #expect(!workflow.contains("macos-26"))
-        #expect(workflow.components(separatedBy: "runs-on: xcode-27").count - 1 == 2)
-        #expect(workflow.components(separatedBy: "sudo xcode-select -s /Applications/Xcode_27.2.app").count - 1 == 2)
+        #expect(workflow.components(separatedBy: "runs-on: xcode-27").count - 1 == 1)
+        #expect(workflow.components(separatedBy: "sudo xcode-select -s /Applications/Xcode_27.2.app").count - 1 == 1)
     }
 }
