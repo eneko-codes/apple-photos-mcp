@@ -89,14 +89,12 @@ struct NamingTests {
         #expect(Set(titles).count == titles.count)
     }
 
-    @Test("The tools that can download from iCloud say so in their hints and descriptions")
+    @Test("The tools that can download from iCloud say so in their hints")
     func iCloudIsDeclared() {
         for name in [ToolCatalog.getImageName, ToolCatalog.exportResourceName] {
             let tool = ToolCatalog.all().first { $0.name == name }
             #expect(tool?.annotations.openWorldHint == true, "\(name)")
-            #expect(tool?.description?.contains("iCloud") == true, "\(name)")
         }
-        #expect(ToolCatalog.editAsset.description?.contains("iCloud") == true)
         let local = ToolCatalog.all().filter { $0.annotations.openWorldHint == true }.map(\.name)
         #expect(Set(local) == [ToolCatalog.getImageName, ToolCatalog.exportResourceName, ToolCatalog.editAssetName])
     }

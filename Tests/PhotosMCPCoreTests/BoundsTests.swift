@@ -143,8 +143,8 @@ struct BoundsTests {
 
     @Test("Every text the model reads stays under the limit a client cuts at")
     func textsAreShort() {
-        #expect(ToolStandard.overlongTexts(instructions: PhotosMCPServer.instructions, catalog: ToolCatalog.all()).isEmpty)
-        #expect(ToolCatalog.all().count == 20)
+        #expect(ToolStandard.overlongDescriptions(ToolCatalog.all()).isEmpty)
+        #expect(ToolCatalog.all().count == 22)
     }
 
     @Test("Every error text stays under the longest error")

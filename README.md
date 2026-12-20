@@ -6,7 +6,7 @@ No network, no credentials, no cloud API. iCloud is only the sync engine, and th
 
 Every name is PhotoKit's. Arguments and results use `PHAsset`, `PHAssetCollection`, `PHCollectionList` and `PHAssetResource` property names, enumerations by their Swift case names, dates in ISO 8601. The server adds no logic of its own beyond validating arguments, bounding size and time, checking the one folder files may use and reading a write back to confirm it took effect.
 
-Every object is shown by a name beside its identifier. An asset is its original file name, its date and time in this Mac's time zone, and its caption (cut to 40 characters) when it has one, such as `IMG_0042.HEIC, 2026-08-12 09:30, caption: Sunset`. An album or a folder is its path of folder titles ending in its own title, such as `Trips/2026/Italy`. Deleting assets, albums and folders, reverting an asset and editing an asset need the present name (`expected_name`, or `expected_names` in the order of the identifiers) and `confirm=true`; a name that differs leaves everything as it was and the error gives the present one.
+Every object is shown by a name beside its identifier. An asset is its original file name, its date and time in this Mac's time zone, and its caption (cut to 40 characters) when it has one, such as `IMG_0042.HEIC, 2026-08-12 09:30, caption: Sunset`. An album or a folder is its path of folder titles ending in its own title, such as `Trips/2026/Italy`. Renaming an album or a folder is its own tool, which needs the present name, and the update tools refuse a `title`. Deleting assets, albums and folders, reverting an asset and editing an asset need the present name (`expected_name`, or `expected_names` in the order of the identifiers) and `confirm=true`; a name that differs leaves everything as it was and the error gives the present one.
 
 Arguments are checked before Photos is asked for access, so a call refused for its arguments never opens the permission dialog.
 
@@ -28,8 +28,8 @@ Not affiliated with or endorsed by Apple Inc.
 | `photos_create_asset` | changes the library | `PHAssetCreationRequest` |
 | `photos_update_asset` | changes the library | `PHAssetChangeRequest(for:)` |
 | `photos_edit_asset` | replaces an edit, `expected_name` and `confirm=true` | `PHContentEditingOutput`, `PHAdjustmentData` |
-| `photos_create_album`, `photos_update_album` | changes the library | `PHAssetCollectionChangeRequest` |
-| `photos_create_folder`, `photos_update_folder` | changes the library | `PHCollectionListChangeRequest` |
+| `photos_create_album`, `photos_update_album`, `photos_rename_album` | changes the library, renaming needs `expected_name` | `PHAssetCollectionChangeRequest` |
+| `photos_create_folder`, `photos_update_folder`, `photos_rename_folder` | changes the library, renaming needs `expected_name` | `PHCollectionListChangeRequest` |
 | `photos_revert_asset` | discards edits, `expected_name` and `confirm=true` | `revertAssetContentToOriginal` |
 | `photos_delete_assets` | deletes, `expected_names` and `confirm=true` | `deleteAssets(_:)` |
 | `photos_delete_album`, `photos_delete_folder` | deletes, `expected_name` and `confirm=true` | `deleteAssetCollections(_:)`, `deleteCollectionLists(_:)` |
