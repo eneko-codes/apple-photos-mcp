@@ -295,8 +295,17 @@ struct PhotoToolsTests {
         let fake = library()
         fake.state.withLock { $0.albums = [Fixtures.album("AL", title: "Trip")] }
         let identifier = Value.string(Fixtures.identifier("AL"))
-        let renamed = await call(ToolCatalog.updateAlbumName, ["localIdentifier": identifier, "title": "Holiday"], fake: fake)
-        #expect(renamed.text.contains("Holiday"))
+        let refused = await call(ToolCatalog.updateAlbumName, ["localIdentifier": identifier, "title": "Holiday"], fake: fake)
+        #expect(refused.isError && refused.text.contains(ToolCatalog.renameAlbumName))
+        let stillNamed = await call(
+            ToolCatalog.renameAlbumName,
+            ["localIdentifier": identifier, "expected_name": "Other", "title": "Holiday"], fake: fake)
+        #expect(stillNamed.isError && stillNamed.text.contains("Trip") && !stillNamed.text.contains("Holiday"))
+        #expect(fake.state.withLock { $0.albums.first?.localizedTitle } == "Trip")
+        let renamed = await call(
+            ToolCatalog.renameAlbumName,
+            ["localIdentifier": identifier, "expected_name": " trip ", "title": "Holiday"], fake: fake)
+        #expect(!renamed.isError && renamed.text.contains("Holiday"))
         let two = await call(
             ToolCatalog.updateAlbumName,
             ["localIdentifier": identifier, "addAssets": ["a"], "removeAssets": ["b"]], fake: fake)
@@ -311,6 +320,24 @@ struct PhotoToolsTests {
         #expect(!created.isError && created.text.contains("PHCollectionList"))
         let blank = await call(ToolCatalog.createAlbumName, ["title": "  "], fake: fake)
         #expect(blank.isError)
+    }
+
+    @Test("Renaming a folder needs its present name, and update_folder refuses a title")
+    func folderRenaming() async {
+        let fake = library()
+        fake.state.withLock { $0.folders = [Fixtures.folder("FO", title: "Years")] }
+        let identifier = Value.string(Fixtures.identifier("FO"))
+        let refused = await call(ToolCatalog.updateFolderName, ["localIdentifier": identifier, "title": "Decades"], fake: fake)
+        #expect(refused.isError && refused.text.contains(ToolCatalog.renameFolderName))
+        let wrong = await call(
+            ToolCatalog.renameFolderName,
+            ["localIdentifier": identifier, "expected_name": "Other", "title": "Decades"], fake: fake)
+        #expect(wrong.isError && wrong.text.contains("Years"))
+        #expect(fake.state.withLock { $0.folders.first?.localizedTitle } == "Years")
+        let done = await call(
+            ToolCatalog.renameFolderName,
+            ["localIdentifier": identifier, "expected_name": "years", "title": "Decades"], fake: fake)
+        #expect(!done.isError && done.text.contains("Decades"))
     }
 
     @Test("Listing folders: children and types cannot be asked together")

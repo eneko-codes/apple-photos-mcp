@@ -338,6 +338,9 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
 
     func updateFolder(_ identifier: String?, edit: CollectionEdit) async throws -> CollectionRecord {
         state.withLock { state in
+            if let title = edit.title, let index = state.folders.firstIndex(where: { $0.localIdentifier == identifier }) {
+                state.folders[index].localizedTitle = title
+            }
             if !state.ignoreMembership {
                 state.children[identifier ?? "", default: []] = CollectionVerification.expected(edit, before: state.children[identifier ?? ""] ?? [])
             }

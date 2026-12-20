@@ -256,12 +256,25 @@ extension PhotoTools {
         concerning([object(known)])
         let before = edit.changesContent ? try await session.reading.albumMembers(identifier) : []
         let album = try await session.editing.updateAlbum(identifier, edit: edit, includeHiddenAssets: hidden)
-        if let title = edit.title, album.localizedTitle != title {
-            throw ToolError.writeNotVerified("the album's title is \(ToolStandard.echo(album.localizedTitle ?? "empty"))")
-        }
         if edit.changesContent {
             try CollectionVerification.check(
                 edit, before: before, after: try await session.reading.albumMembers(identifier), noun: "album")
+        }
+        return receipt(arguments, session.notes, format.rows([album]), objects: [object(album)])
+    }
+
+    func renameAlbum(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
+        let identifier = try arguments.requiredString("localIdentifier")
+        let expected = try arguments.expectedName()
+        let title = try arguments.title("title", required: true) ?? ""
+        let known = try await session.reading.album(identifier)
+        concerning([object(known)])
+        try requireName(expected, is: Naming.collection(known), kind: "album")
+        var edit = CollectionEdit()
+        edit.title = title
+        let album = try await session.editing.updateAlbum(identifier, edit: edit, includeHiddenAssets: false)
+        if album.localizedTitle != title {
+            throw ToolError.writeNotVerified("the album's title is \(ToolStandard.echo(album.localizedTitle ?? "empty"))")
         }
         return receipt(arguments, session.notes, format.rows([album]), objects: [object(album)])
     }
@@ -304,12 +317,25 @@ extension PhotoTools {
         concerning([object(known)])
         let before = edit.changesContent ? try await session.reading.folderChildren(identifier) : []
         let folder = try await session.editing.updateFolder(identifier, edit: edit)
-        if let title = edit.title, folder.localizedTitle != title {
-            throw ToolError.writeNotVerified("the folder's title is \(ToolStandard.echo(folder.localizedTitle ?? "empty"))")
-        }
         if edit.changesContent {
             try CollectionVerification.check(
                 edit, before: before, after: try await session.reading.folderChildren(identifier), noun: "folder")
+        }
+        return receipt(arguments, session.notes, format.rows([folder]), objects: [object(folder)])
+    }
+
+    func renameFolder(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
+        let identifier = try arguments.requiredString("localIdentifier")
+        let expected = try arguments.expectedName()
+        let title = try arguments.title("title", required: true) ?? ""
+        let known = try await session.reading.folder(identifier)
+        concerning([object(known)])
+        try requireName(expected, is: Naming.collection(known), kind: "folder")
+        var edit = CollectionEdit()
+        edit.title = title
+        let folder = try await session.editing.updateFolder(identifier, edit: edit)
+        if folder.localizedTitle != title {
+            throw ToolError.writeNotVerified("the folder's title is \(ToolStandard.echo(folder.localizedTitle ?? "empty"))")
         }
         return receipt(arguments, session.notes, format.rows([folder]), objects: [object(folder)])
     }

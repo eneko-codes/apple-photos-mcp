@@ -184,7 +184,12 @@ public enum ToolError: Error, Equatable {
 
         case .photosFailure(let domain, let code, let name):
             let kind = name.map { " (\($0))" } ?? ""
-            let hint = name == "networkAccessRequired" ? " The content is only in iCloud: pass isNetworkAccessAllowed=true to download it." : ""
+            let hint =
+                switch name {
+                case "networkAccessRequired": " The content is only in iCloud: pass isNetworkAccessAllowed=true to download it."
+                case "persistentChangeTokenExpired": " Photos no longer holds that change token: call without changeToken for the current one."
+                default: ""
+                }
             return "Photos reported an error: \(ToolStandard.echo(domain)) error \(code)\(kind).\(hint)"
 
         case .timedOut(let seconds, let writes):

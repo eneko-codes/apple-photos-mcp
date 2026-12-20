@@ -407,7 +407,6 @@ public final class Arguments {
 
     public func collectionEdit(identifiersName: String) throws -> CollectionEdit {
         var edit = CollectionEdit()
-        edit.title = try title("title", required: false)
         edit.add = try identifiers("add\(identifiersName)", required: false)
         edit.remove = try identifiers("remove\(identifiersName)", required: false)
         if let fields = try object("insert\(identifiersName)", allowed: ["identifiers", "indexes"]) {
@@ -433,7 +432,7 @@ public final class Arguments {
             .filter { $0 }.count
         guard operations <= 1 else {
             throw ToolError.conflictingArguments(
-                "Give at most one of add\(identifiersName), insert\(identifiersName), remove\(identifiersName), replace\(identifiersName) and move\(identifiersName) in one call, with or without title.")
+                "Give at most one of add\(identifiersName), insert\(identifiersName), remove\(identifiersName), replace\(identifiersName) and move\(identifiersName) in one call.")
         }
         return edit
     }

@@ -89,6 +89,7 @@ public struct PhotoTools: ToolHandler {
         guard ToolCatalog.all().contains(where: { $0.name == call.name }) else {
             throw ToolError.unknownTool(call.name)
         }
+        try refuseRenaming(call)
         let arguments = try Arguments(
             call.arguments, calendar: calendar, allowed: ToolCatalog.argumentNames(of: call.name))
         if call.name == ToolCatalog.statusName { return ToolReply(status(), objects: []) }
@@ -107,13 +108,25 @@ public struct PhotoTools: ToolHandler {
         case ToolCatalog.listAlbumsName: return try await listAlbums(arguments, session)
         case ToolCatalog.createAlbumName: return try await createAlbum(arguments, session)
         case ToolCatalog.updateAlbumName: return try await updateAlbum(arguments, session)
+        case ToolCatalog.renameAlbumName: return try await renameAlbum(arguments, session)
         case ToolCatalog.deleteAlbumName: return try await deleteAlbum(arguments, session)
         case ToolCatalog.listFoldersName: return try await listFolders(arguments, session)
         case ToolCatalog.createFolderName: return try await createFolder(arguments, session)
         case ToolCatalog.updateFolderName: return try await updateFolder(arguments, session)
+        case ToolCatalog.renameFolderName: return try await renameFolder(arguments, session)
         case ToolCatalog.deleteFolderName: return try await deleteFolder(arguments, session)
         case ToolCatalog.mapIdentifiersName: return try await mapIdentifiers(arguments, session)
         default: return try await listChanges(arguments, session)
+        }
+    }
+
+    private func refuseRenaming(_ call: ToolCall) throws {
+        guard call.arguments?["title"] != nil else { return }
+        if call.name == ToolCatalog.updateAlbumName {
+            throw ToolError.conflictingArguments("This tool does not rename. Use \(ToolCatalog.renameAlbumName) to change an album's title.")
+        }
+        if call.name == ToolCatalog.updateFolderName {
+            throw ToolError.conflictingArguments("This tool does not rename. Use \(ToolCatalog.renameFolderName) to change a folder's title.")
         }
     }
 
