@@ -2,42 +2,38 @@ import Foundation
 
 enum CollectionVerification {
 
-    static func check(_ edit: CollectionEdit, before: [String], after: [String], noun: String) throws {
-        func fail(_ detail: String) -> ToolError { .writeNotVerified(detail) }
-        let present = Set(after)
-        if !edit.add.isEmpty, let missing = edit.add.first(where: { !present.contains($0) }) {
-            throw fail("\(ToolStandard.echo(missing)) is not in the \(noun)")
-        }
-        if !edit.remove.isEmpty, let kept = edit.remove.first(where: present.contains) {
-            throw fail("\(ToolStandard.echo(kept)) is still in the \(noun)")
-        }
-        let known = Set(before)
-        for list in [edit.insert, edit.replace].compactMap({ $0 }) {
-            if let missing = list.identifiers.first(where: { !present.contains($0) }) {
-                throw fail("\(ToolStandard.echo(missing)) is not in the \(noun)")
-            }
-        }
-        let alreadyThere = [edit.insert, edit.replace].compactMap { $0 }.contains { $0.identifiers.contains(where: known.contains) }
-        if alreadyThere { return }
-        let expected = Self.expected(edit, before: before)
+    static func check(_ edit: AlbumEdit, before: [String], after: [String]) throws {
+        let kept = edit.remove.isEmpty ? before : []
+        try checkMembers(after, added: kept + edit.add, removed: edit.remove, noun: "album")
+    }
+
+    static func check(_ edit: FolderEdit, before: [String], after: [String]) throws {
+        let placed = (edit.insert?.identifiers ?? []) + (edit.replace?.identifiers ?? [])
+        try checkMembers(after, added: edit.add + placed, removed: edit.remove, noun: "folder")
+        guard Set(before).isDisjoint(with: placed) else { return }
+        let expected = expected(edit, before: before)
         guard after.count == expected.count else {
-            throw fail("the \(noun) holds \(after.count) entries, expected \(expected.count)")
+            throw ToolError.writeNotVerified("\(after.count) entries of the folder are listed, expected \(expected.count)")
         }
         guard after == expected else {
-            throw fail("the entries of the \(noun) are not in the expected order")
+            throw ToolError.writeNotVerified("the entries of the folder are not in the expected order")
         }
     }
 
-    static func expected(_ edit: CollectionEdit, before: [String]) -> [String] {
-        var result = before
-        if !edit.add.isEmpty {
-            var known = Set(before)
-            for identifier in edit.add where known.insert(identifier).inserted { result.append(identifier) }
+    private static func checkMembers(_ after: [String], added: [String], removed: [String], noun: String) throws {
+        let present = Set(after)
+        if let missing = added.first(where: { !present.contains($0) }) {
+            throw ToolError.writeNotVerified("\(ToolStandard.echo(missing)) is not listed in the \(noun)")
         }
-        if !edit.remove.isEmpty {
-            let removed = Set(edit.remove)
-            result.removeAll { removed.contains($0) }
+        if let kept = removed.first(where: present.contains) {
+            throw ToolError.writeNotVerified("\(ToolStandard.echo(kept)) is still listed in the \(noun)")
         }
+    }
+
+    static func expected(_ edit: FolderEdit, before: [String]) -> [String] {
+        var known = Set(before)
+        let removed = Set(edit.remove)
+        var result = (before + edit.add.filter { known.insert($0).inserted }).filter { !removed.contains($0) }
         if let insert = edit.insert {
             for (identifier, index) in zip(insert.identifiers, insert.indexes).sorted(by: { $0.1 < $1.1 }) {
                 result.insert(identifier, at: min(index, result.count))

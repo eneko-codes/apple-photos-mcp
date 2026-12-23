@@ -3,7 +3,7 @@ import Foundation
 public enum PhotosMCPServer {
 
     public static let name = "apple-photos-mcp"
-    public static let version = "2.0.1"
+    public static let version = "2.1.0"
 
     public static func run(library: PhotoLibrary = .system()) async {
         Diagnostics.started(version: version)

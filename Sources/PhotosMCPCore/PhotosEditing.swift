@@ -37,6 +37,13 @@ public struct SystemPhotosEditor: PhotosEditing {
 
     public init() {}
 
+    private static func readBack(_ identifier: String) throws -> AssetRecord {
+        guard let asset = LibraryFetch.assets(withIdentifiers: [identifier])[identifier] else {
+            throw ToolError.writeNotVerified("the asset cannot be read back")
+        }
+        return PhotoMapping.record(asset)
+    }
+
     private static let livePhotoPlaybackOperation = PHAssetEditOperation(rawValue: 4)
 
     private static func apply(_ edits: AssetEdits, to request: PHAssetChangeRequest) {
@@ -53,7 +60,6 @@ public struct SystemPhotosEditor: PhotosEditing {
             break
         }
         if let isFavorite = edits.isFavorite { request.isFavorite = isFavorite }
-        if let isHidden = edits.isHidden { request.isHidden = isHidden }
         if let rating = edits.rating { request.rating = PHAsset.Rating(rawValue: rating) ?? .unset }
         if let caption = edits.caption { request.caption = caption }
         for keyword in edits.addKeywords { request.addKeyword(keyword) }
@@ -113,26 +119,21 @@ public struct SystemPhotosEditor: PhotosEditing {
         guard let identifier = created.withLock({ $0 }) else {
             throw ToolError.writeNotVerified("Photos gave no identifier for the new asset")
         }
-        guard let asset = SystemPhotosReader.visibleAssets(withIdentifiers: [identifier], includeHiddenAssets: true).first
-        else { throw ToolError.writeNotVerified("the new asset \(identifier) is not in the library") }
-        return PhotoMapping.record(asset)
+        return try Self.readBack(identifier)
     }
 
-    public func updateAssets(_ identifiers: [String], includeHiddenAssets: Bool, edits: AssetEdits) async throws
-        -> [AssetRecord]
-    {
-        let assets = try SystemPhotosReader.requireAssets(identifiers, includeHiddenAssets: includeHiddenAssets)
+    public func updateAssets(_ identifiers: [String], edits: AssetEdits) async throws -> [AssetRecord] {
+        let assets = try LibraryFetch.requireAssets(identifiers)
         try ChangeBlock.requireAllowed(assets, .properties, name: "properties")
         if edits.needsEditOperation { try Self.requireLivePhotoPlayback(assets) }
         try await ChangeBlock.perform {
             for asset in assets { Self.apply(edits, to: PHAssetChangeRequest(for: asset)) }
         }
-        return SystemPhotosReader.visibleAssets(withIdentifiers: identifiers, includeHiddenAssets: true)
-            .map(PhotoMapping.record)
+        return try await SystemPhotosReader().assetRecords(identifiers)
     }
 
     public func editAsset(_ edit: ContentEdit) async throws -> AssetRecord {
-        let asset = try SystemPhotosReader.requireAsset(edit.localIdentifier, includeHiddenAssets: edit.includeHiddenAssets)
+        let asset = try LibraryFetch.requireAsset(edit.localIdentifier)
         try ChangeBlock.requireAllowed([asset], .content, name: "content")
         let input = try await Self.contentEditingInput(for: asset, isNetworkAccessAllowed: edit.isNetworkAccessAllowed)
         let output = PHContentEditingOutput(contentEditingInput: input.value)
@@ -158,9 +159,7 @@ public struct SystemPhotosEditor: PhotosEditing {
         try await ChangeBlock.perform {
             PHAssetChangeRequest(for: asset).contentEditingOutput = rendered.value
         }
-        guard let stored = SystemPhotosReader.visibleAssets(withIdentifiers: [edit.localIdentifier], includeHiddenAssets: true).first
-        else { throw ToolError.writeNotVerified("the asset is no longer in the library") }
-        return PhotoMapping.record(stored)
+        return try Self.readBack(edit.localIdentifier)
     }
 
     private static func contentEditingInput(for asset: PHAsset, isNetworkAccessAllowed: Bool) async throws
@@ -184,10 +183,8 @@ public struct SystemPhotosEditor: PhotosEditing {
         }
     }
 
-    public func revertAsset(_ identifier: String, includeHiddenAssets: Bool, originalResourceChoice: String?)
-        async throws -> AssetRecord
-    {
-        let asset = try SystemPhotosReader.requireAsset(identifier, includeHiddenAssets: includeHiddenAssets)
+    public func revertAsset(_ identifier: String, originalResourceChoice: String?) async throws -> AssetRecord {
+        let asset = try LibraryFetch.requireAsset(identifier)
         try ChangeBlock.requireAllowed([asset], .content, name: "content")
         try await ChangeBlock.perform {
             let request = PHAssetChangeRequest(for: asset)
@@ -197,16 +194,12 @@ public struct SystemPhotosEditor: PhotosEditing {
                 request.revertAssetContentToOriginal()
             }
         }
-        guard let stored = SystemPhotosReader.visibleAssets(withIdentifiers: [identifier], includeHiddenAssets: true).first
-        else { throw ToolError.writeNotVerified("the asset is no longer in the library") }
-        return PhotoMapping.record(stored)
+        return try Self.readBack(identifier)
     }
 
 
-    public func createAlbum(title: String, assetIdentifiers: [String], includeHiddenAssets: Bool) async throws
-        -> CollectionRecord
-    {
-        let assets = try SystemPhotosReader.requireAssets(assetIdentifiers, includeHiddenAssets: includeHiddenAssets)
+    public func createAlbum(title: String, assetIdentifiers: [String]) async throws -> CollectionRecord {
+        let assets = try LibraryFetch.requireAssets(assetIdentifiers)
         let created = Mutex<String?>(nil)
         try await ChangeBlock.perform {
             let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
@@ -219,8 +212,8 @@ public struct SystemPhotosEditor: PhotosEditing {
         return try await SystemPhotosReader().album(identifier)
     }
 
-    private static func validate(_ edit: CollectionEdit, count: Int, argument: String) throws {
-        func fail(_ reason: String) -> ToolError { .badArgument(name: argument, reason: reason) }
+    private static func validate(_ edit: FolderEdit, count: Int) throws {
+        func fail(_ reason: String) -> ToolError { .badArgument(name: "folder", reason: reason) }
         if let insert = edit.insert {
             guard insert.identifiers.count == insert.indexes.count else { throw fail("identifiers and indexes must have the same count") }
             guard insert.indexes.allSatisfy({ $0 < count + insert.identifiers.count }) else {
@@ -247,47 +240,22 @@ public struct SystemPhotosEditor: PhotosEditing {
         zip(indexes, items).sorted { $0.0 < $1.0 }.map(\.1)
     }
 
-    public func updateAlbum(_ identifier: String, edit: CollectionEdit, includeHiddenAssets: Bool) async throws
-        -> CollectionRecord
-    {
-        let album = try SystemPhotosReader.requireAssetCollection(identifier)
+    public func updateAlbum(_ identifier: String, edit: AlbumEdit) async throws -> CollectionRecord {
+        let album = try LibraryFetch.requireAlbum(identifier)
         if edit.title != nil { try ChangeBlock.requireAllowed(album, .rename, name: "rename") }
-        if !edit.add.isEmpty || edit.insert != nil { try ChangeBlock.requireAllowed(album, .addContent, name: "addContent") }
+        if !edit.add.isEmpty { try ChangeBlock.requireAllowed(album, .addContent, name: "addContent") }
         if !edit.remove.isEmpty { try ChangeBlock.requireAllowed(album, .removeContent, name: "removeContent") }
-        if edit.replace != nil {
-            try ChangeBlock.requireAllowed(album, .addContent, name: "addContent")
-            try ChangeBlock.requireAllowed(album, .removeContent, name: "removeContent")
-        }
-        if edit.move != nil { try ChangeBlock.requireAllowed(album, .rearrangeContent, name: "rearrangeContent") }
-        let currentOptions = PHFetchOptions()
-        currentOptions.includeHiddenAssets = true
-        let current = PHAsset.fetchAssets(in: album, options: currentOptions)
-        try Self.validate(edit, count: current.count, argument: "album")
-        func resolve(_ identifiers: [String]) throws -> [PHAsset] {
-            try SystemPhotosReader.requireAssets(identifiers, includeHiddenAssets: includeHiddenAssets)
-        }
-        let toAdd = try resolve(edit.add)
-        let toRemove = try resolve(edit.remove)
-        let toInsert = try resolve(edit.insert?.identifiers ?? [])
-        let toReplace = try resolve(edit.replace?.identifiers ?? [])
+        let toAdd = try LibraryFetch.requireAssets(edit.add)
+        let toRemove = try LibraryFetch.requireAssets(edit.remove)
         let refused = Mutex(false)
         try await ChangeBlock.perform {
-            guard let request = PHAssetCollectionChangeRequest(for: album, assets: current) else {
+            guard let request = PHAssetCollectionChangeRequest(for: album) else {
                 refused.withLock { $0 = true }
                 return
             }
             if let title = edit.title { request.title = title }
             if !toAdd.isEmpty { request.addAssets(toAdd as NSArray) }
-            if let insert = edit.insert {
-                request.insertAssets(Self.ordered(toInsert, by: insert.indexes) as NSArray, at: Self.indexSet(insert.indexes))
-            }
             if !toRemove.isEmpty { request.removeAssets(toRemove as NSArray) }
-            if let replace = edit.replace {
-                request.replaceAssets(at: Self.indexSet(replace.indexes), withAssets: Self.ordered(toReplace, by: replace.indexes) as NSArray)
-            }
-            if let move = edit.move {
-                request.moveAssets(at: Self.indexSet(move.fromIndexes), to: move.toIndex)
-            }
         }
         if refused.withLock({ $0 }) { throw ToolError.writeNotVerified("Photos did not accept the request for this album") }
         return try await SystemPhotosReader().album(identifier)
@@ -295,7 +263,7 @@ public struct SystemPhotosEditor: PhotosEditing {
 
 
     public func createFolder(title: String, childIdentifiers: [String]) async throws -> CollectionRecord {
-        let children = try SystemPhotosReader.collections(withIdentifiers: childIdentifiers)
+        let children = try LibraryFetch.requireCollections(childIdentifiers)
         let created = Mutex<String?>(nil)
         try await ChangeBlock.perform {
             let request = PHCollectionListChangeRequest.creationRequestForCollectionList(withTitle: title)
@@ -308,8 +276,8 @@ public struct SystemPhotosEditor: PhotosEditing {
         return try await SystemPhotosReader().folder(identifier)
     }
 
-    public func updateFolder(_ identifier: String?, edit: CollectionEdit) async throws -> CollectionRecord {
-        let list = try identifier.map(SystemPhotosReader.requireCollectionList)
+    public func updateFolder(_ identifier: String?, edit: FolderEdit) async throws -> CollectionRecord {
+        let list = try identifier.map(LibraryFetch.requireFolder)
         if let list {
             if edit.title != nil { try ChangeBlock.requireAllowed(list, .rename, name: "rename") }
             if !edit.add.isEmpty || edit.insert != nil || edit.replace != nil {
@@ -321,7 +289,7 @@ public struct SystemPhotosEditor: PhotosEditing {
             if edit.title != nil {
                 throw ToolError.badArgument(name: "title", reason: "the top level has no title; pass localIdentifier to rename a folder")
             }
-            if let root = PHCollectionList.fetchCollectionLists(with: .folder, subtype: .rootFolder, options: nil).firstObject {
+            if let root = LibraryFetch.rootFolder() {
                 if !edit.add.isEmpty || edit.insert != nil || edit.replace != nil {
                     try ChangeBlock.requireAllowed(root, .addContent, name: "addContent")
                 }
@@ -329,14 +297,12 @@ public struct SystemPhotosEditor: PhotosEditing {
                 if edit.move != nil { try ChangeBlock.requireAllowed(root, .rearrangeContent, name: "rearrangeContent") }
             }
         }
-        let current: PHFetchResult<PHCollection> =
-            list.map { PHCollection.fetchCollections(in: $0, options: nil) }
-            ?? PHCollection.fetchTopLevelUserCollections(with: nil)
-        try Self.validate(edit, count: current.count, argument: "folder")
-        let toAdd = try SystemPhotosReader.collections(withIdentifiers: edit.add)
-        let toRemove = try SystemPhotosReader.collections(withIdentifiers: edit.remove)
-        let toInsert = try SystemPhotosReader.collections(withIdentifiers: edit.insert?.identifiers ?? [])
-        let toReplace = try SystemPhotosReader.collections(withIdentifiers: edit.replace?.identifiers ?? [])
+        let current = LibraryFetch.children(of: list)
+        try Self.validate(edit, count: current.count)
+        let toAdd = try LibraryFetch.requireCollections(edit.add)
+        let toRemove = try LibraryFetch.requireCollections(edit.remove)
+        let toInsert = try LibraryFetch.requireCollections(edit.insert?.identifiers ?? [])
+        let toReplace = try LibraryFetch.requireCollections(edit.replace?.identifiers ?? [])
         let refused = Mutex(false)
         try await ChangeBlock.perform {
             let request =

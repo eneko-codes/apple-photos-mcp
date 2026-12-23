@@ -10,21 +10,19 @@ struct TextQueryTests {
         let fake = FakePhotoLibrary(assets: [
             Fixtures.asset("CAP", at: Fixtures.date(2026, 8, 9)), Fixtures.asset("KEY", at: Fixtures.date(2026, 8, 8)),
             Fixtures.asset("FILE", at: Fixtures.date(2026, 8, 7)), Fixtures.asset("NONE", at: Fixtures.date(2026, 8, 6)),
-            Fixtures.asset("HID", at: Fixtures.date(2026, 8, 5), hidden: true),
         ])
         fake.state.withLock {
             $0.metadata[Fixtures.identifier("CAP")] = ("Sunset at the Playa de Ejemplo", [], nil)
             $0.metadata[Fixtures.identifier("KEY")] = (nil, ["Café", "trip"], nil)
             $0.metadata[Fixtures.identifier("FILE")] = (nil, [], "IMG_0042.HEIC")
             $0.metadata[Fixtures.identifier("NONE")] = ("Dinner", ["home"], "IMG_0001.HEIC")
-            $0.metadata[Fixtures.identifier("HID")] = ("Sunset hidden", [], nil)
         }
         return fake
     }
 
     private func found(_ text: String, extra: [String: Value] = [:], fake: FakePhotoLibrary? = nil) async -> (ids: [String], text: String) {
         let result = await call(ToolCatalog.listName, ["query": .string(text)].merging(extra) { $1 }, fake: fake ?? library())
-        let ids = ["CAP", "KEY", "FILE", "NONE", "HID"].filter { result.text.contains(Fixtures.identifier($0)) }
+        let ids = ["CAP", "KEY", "FILE", "NONE"].filter { result.text.contains(Fixtures.identifier($0)) }
         return (ids, result.text)
     }
 
@@ -50,12 +48,6 @@ struct TextQueryTests {
         #expect(result.text.contains("caption, keywords and originalFilename"))
     }
 
-    @Test("A hidden asset is excluded unless includeHiddenAssets is true")
-    func hidden() async {
-        #expect(await found("hidden").ids.isEmpty)
-        #expect(await found("hidden", extra: ["includeHiddenAssets": true]).ids == ["HID"])
-    }
-
     @Test("Apple's predicate narrows first")
     func predicate() async {
         let narrowed = await found(
@@ -71,7 +63,7 @@ struct TextQueryTests {
         }
         let first = await call(ToolCatalog.listName, ["query": "beach", "limit": 2], fake: fake)
         #expect(first.text.contains("Showing 1–2 matching assets; more exist. Pass offset=2 for the next page."))
-        #expect(!first.text.contains(" of "))
+        #expect(first.text.components(separatedBy: "\n").first { $0.hasPrefix("Showing") }?.contains(" of ") == false)
         let last = await call(ToolCatalog.listName, ["query": "beach", "limit": 2, "offset": 4], fake: fake)
         #expect(last.text.contains("Showing 5–6 of 6 matching assets. That is all."))
         #expect(last.text.contains(Fixtures.identifier("M5")) && !last.text.contains(Fixtures.identifier("M3")))
@@ -143,9 +135,11 @@ struct ReceiptBoundsTests {
 
     @Test("A change history of the most changes is cut to what fits, and continueFrom names the last one shown")
     func changeHistory() async {
-        let fake = FakePhotoLibrary()
+        let assets = (0..<3).map { Fixtures.asset("A\($0)") }
+        let fake = FakePhotoLibrary(assets: assets)
         let many = Configuration.changeIdentifierLimitRange.upperBound * 3
-        fake.state.withLock { $0.changeCount = many }
+        let change = FakeChange(inserted: Set(assets.map(\.localIdentifier)))
+        fake.state.withLock { $0.changes = Array(repeating: change, count: many) }
         let result = await call(ToolCatalog.listChangesName, ["changeToken": "token-now"], fake: fake)
         #expect(result.text.utf16.count <= ToolStandard.longestResult)
         #expect(!result.text.hasPrefix("Cut at"))
@@ -166,7 +160,7 @@ struct ReceiptBoundsTests {
             return asset
         }
         let fake = FakePhotoLibrary(assets: assets)
-        fake.state.withLock { $0.wideChange = count }
+        fake.state.withLock { $0.changes = [FakeChange(inserted: Set(assets.map(\.localIdentifier)))] }
         let result = await call(ToolCatalog.listChangesName, ["changeToken": "token-now", "limit": .int(count)], fake: fake)
         #expect(!result.isError)
         #expect(result.text.utf16.count <= ToolStandard.longestResult)
@@ -176,11 +170,12 @@ struct ReceiptBoundsTests {
 
     @Test("Identifier mappings with long match lists are cut with a notice, not silently")
     func mappingsAreCut() async {
-        let fake = FakePhotoLibrary()
-        let identifiers: Value = .array((0..<Configuration.identifierRange.upperBound).map { .string("cloud-\(String(repeating: "c", count: 300))\($0)") })
+        let assets = (0..<Configuration.identifierRange.upperBound).map { Fixtures.asset(String(repeating: "c", count: 300) + "\($0)") }
+        let fake = FakePhotoLibrary(assets: assets)
+        let identifiers: Value = .array(assets.map { .string("cloud-\($0.localIdentifier)") })
         let result = await call(ToolCatalog.mapIdentifiersName, ["cloudIdentifiers": identifiers], fake: fake)
         #expect(result.text.utf16.count <= ToolStandard.longestResult)
-        #expect(!result.text.hasPrefix("Cut at"))
+        #expect(!result.text.hasPrefix("Cut at") && result.text.contains(" of \(assets.count) mappings."))
     }
 
     @Test("A second page of albums of an asset is read with offset")

@@ -37,7 +37,6 @@ public enum Configuration {
 
     public static let nameCaptionWidth = 40
     public static let pathDepth = 20
-    public static let mappedNames = 100
 
     public static let callTimeout = Duration.seconds(55)
 

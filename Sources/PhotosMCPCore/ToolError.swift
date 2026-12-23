@@ -73,18 +73,18 @@ public enum ToolError: Error, Equatable {
 
         case .assetNotFound(let identifier):
             return """
-                No asset with localIdentifier '\(ToolStandard.echo(identifier))' is visible to this call.
+                No asset with localIdentifier '\(ToolStandard.echo(identifier))' is visible to this server.
 
-                Identifiers change when a library is rebuilt or restored. A hidden asset is found only with includeHiddenAssets=true. Find the asset again with photos_list.
+                It may be hidden, deleted, outside a limited selection or from another library; this server does not tell which. Identifiers change when a library is rebuilt or restored. Find the asset again with photos_list.
                 """
 
         case .assetsNotFound(let identifiers):
             let shown = identifiers.prefix(5).map { "'\(ToolStandard.echo($0))'" }.joined(separator: ", ")
             let more = identifiers.count > 5 ? " and \(identifiers.count - 5) more" : ""
             return """
-                No asset is visible for \(shown)\(more). Nothing was changed.
+                No asset is visible to this server for \(shown)\(more). Nothing was changed.
 
-                A hidden asset is found only with includeHiddenAssets=true. Find the assets again with photos_list.
+                Each may be hidden, deleted, outside a limited selection or from another library; this server does not tell which. Find the assets again with photos_list.
                 """
 
         case .collectionNotFound(let kind, let identifier):

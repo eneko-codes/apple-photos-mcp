@@ -4,13 +4,12 @@ extension PhotoTools {
 
     func exportResource(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifier = try arguments.requiredString("localIdentifier")
-        let hidden = try arguments.bool("includeHiddenAssets")
         let requestedType = try arguments.optionalName("type", in: PhotoNames.resourceType)
         let requestedName = try arguments.optionalString("filename")
         let network = try arguments.bool("isNetworkAccessAllowed")
-        let asset = try await requireAsset(identifier, hidden: hidden, session)
+        let asset = try await requireAsset(identifier, session)
         concerning([object(asset)])
-        let resources = try await session.reading.resources(of: identifier, includeHiddenAssets: hidden)
+        let resources = try await session.reading.resources(of: identifier)
         let available = resources.map(\.type)
         let type = requestedType ?? ["photo", "video", "audio"].first(where: available.contains) ?? available.first
         guard let type, let resource = resources.first(where: { $0.type == type }) else {
@@ -28,7 +27,7 @@ extension PhotoTools {
             rmdir(stagingParent.path)
         }
         let exported = try await session.reading.exportResource(
-            of: identifier, includeHiddenAssets: hidden, type: type, to: staging.appendingPathComponent(name),
+            of: identifier, type: type, to: staging.appendingPathComponent(name),
             isNetworkAccessAllowed: network)
         try Task.checkCancellation()
         let placed = try Self.publish(URL(fileURLWithPath: exported.path), name: name, in: downloads.url)
@@ -116,12 +115,11 @@ extension PhotoTools {
 
     func updateAsset(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifiers = try arguments.identifiers("localIdentifiers")
-        let hidden = try arguments.bool("includeHiddenAssets")
         let edits = try arguments.assetEdits()
         guard !edits.isEmpty else { throw ToolError.nothingToChange }
-        let before = try await requireAssets(identifiers, hidden: hidden, session)
+        let before = try await requireAssets(identifiers, session)
         concerning(before.map(object))
-        let stored = try await session.editing.updateAssets(identifiers, includeHiddenAssets: hidden, edits: edits)
+        let stored = try await session.editing.updateAssets(identifiers, edits: edits)
         try Self.verify(edits, stored: stored, identifiers: identifiers)
         try await verifyText(edits, identifiers: identifiers, session: session)
         return assetsReply(stored, arguments, session.notes, remainder: "The others were changed too; read one with photos_get.")
@@ -134,9 +132,6 @@ extension PhotoTools {
         for asset in stored {
             if let favorite = edits.isFavorite, asset.isFavorite != favorite {
                 throw ToolError.writeNotVerified("isFavorite of \(asset.localIdentifier) is \(asset.isFavorite)")
-            }
-            if let hidden = edits.isHidden, asset.isHidden != hidden {
-                throw ToolError.writeNotVerified("isHidden of \(asset.localIdentifier) is \(asset.isHidden)")
             }
             if let rating = edits.rating, asset.rating != rating {
                 throw ToolError.writeNotVerified("rating of \(asset.localIdentifier) is \(asset.rating)")
@@ -160,8 +155,7 @@ extension PhotoTools {
     func verifyText(_ edits: AssetEdits, identifiers: [String], session: CallSession) async throws {
         guard edits.caption != nil || !edits.addKeywords.isEmpty || !edits.removeKeywords.isEmpty else { return }
         for identifier in identifiers {
-            let detail = try await session.reading.detail(
-                of: identifier, includeHiddenAssets: true, albumLimit: 1, albumOffset: 0)
+            let detail = try await session.reading.detail(of: identifier, albumLimit: 1, albumOffset: 0)
             if let caption = edits.caption, (detail.caption ?? "") != caption {
                 throw ToolError.writeNotVerified("the caption of \(identifier) differs")
             }
@@ -188,13 +182,12 @@ extension PhotoTools {
         let expected = try arguments.expectedName()
         try arguments.confirm("Editing an asset, which replaces its last edit")
         let identifier = try arguments.requiredString("localIdentifier")
-        let hidden = try arguments.bool("includeHiddenAssets")
         let edit = ContentEdit(
-            localIdentifier: identifier, includeHiddenAssets: hidden, renderedFile: path.path,
+            localIdentifier: identifier, renderedFile: path.path,
             formatIdentifier: try arguments.requiredString("formatIdentifier"),
             formatVersion: try arguments.requiredString("formatVersion"), data: data,
             isNetworkAccessAllowed: try arguments.bool("isNetworkAccessAllowed"))
-        let before = try await requireAsset(identifier, hidden: hidden, session)
+        let before = try await requireAsset(identifier, session)
         concerning([object(before)])
         try requireName(expected, is: format.name(before), kind: "asset")
         let edited = try await session.editing.editAsset(edit)
@@ -203,28 +196,25 @@ extension PhotoTools {
 
     func revertAsset(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifier = try arguments.requiredString("localIdentifier")
-        let hidden = try arguments.bool("includeHiddenAssets")
         let choice = try arguments.optionalName("originalResourceChoice", in: PhotoNames.originalResourceChoice)
         let expected = try arguments.expectedName()
         try arguments.confirm("Reverting an asset to its original, which discards every edit")
-        let before = try await requireAsset(identifier, hidden: hidden, session)
+        let before = try await requireAsset(identifier, session)
         concerning([object(before)])
         try requireName(expected, is: format.name(before), kind: "asset")
-        let stored = try await session.editing.revertAsset(
-            identifier, includeHiddenAssets: hidden, originalResourceChoice: choice)
+        let stored = try await session.editing.revertAsset(identifier, originalResourceChoice: choice)
         return receipt(arguments, session.notes, format.rows([stored]), objects: [object(stored)])
     }
 
     func deleteAssets(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifiers = try arguments.identifiers("localIdentifiers")
-        let hidden = try arguments.bool("includeHiddenAssets")
         let expected = try arguments.expectedNames(count: identifiers.count, kind: "asset")
         try arguments.confirm("Deleting assets")
-        let before = try await requireAssets(identifiers, hidden: hidden, session)
+        let before = try await requireAssets(identifiers, session)
         concerning(before.map(object))
         try requireNames(expected, are: before)
-        let removed = try await session.deleting.deleteAssets(identifiers, includeHiddenAssets: hidden)
-        let remaining = await session.reading.existingAssets(identifiers)
+        let removed = try await session.deleting.deleteAssets(identifiers)
+        let remaining = try await session.reading.assetRecords(identifiers)
         guard remaining.isEmpty else {
             throw ToolError.writeNotVerified("\(remaining.count) of the assets are still in the library")
         }
@@ -234,32 +224,27 @@ extension PhotoTools {
     func createAlbum(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let title = try arguments.title("title", required: true) ?? ""
         let identifiers = try arguments.identifiers("addAssets", required: false)
-        let album = try await session.editing.createAlbum(
-            title: title, assetIdentifiers: identifiers, includeHiddenAssets: try arguments.bool("includeHiddenAssets"))
+        let album = try await session.editing.createAlbum(title: title, assetIdentifiers: identifiers)
         if album.localizedTitle != title {
             throw ToolError.writeNotVerified("the album's title is \(ToolStandard.echo(album.localizedTitle ?? "empty"))")
         }
         if !identifiers.isEmpty {
-            var edit = CollectionEdit()
+            var edit = AlbumEdit()
             edit.add = identifiers
-            try CollectionVerification.check(edit, before: [], after: try await session.reading.albumMembers(album.localIdentifier), noun: "album")
+            try CollectionVerification.check(
+                edit, before: [], after: try await session.reading.albumMembers(album.localIdentifier))
         }
         return receipt(arguments, session.notes, format.rows([album]), objects: [object(album)])
     }
 
     func updateAlbum(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifier = try arguments.requiredString("localIdentifier")
-        let hidden = try arguments.bool("includeHiddenAssets")
-        let edit = try arguments.collectionEdit(identifiersName: "Assets")
-        guard !edit.isEmpty else { throw ToolError.nothingToChange }
+        let edit = try arguments.albumEdit()
         let known = try await session.reading.album(identifier)
         concerning([object(known)])
-        let before = edit.changesContent ? try await session.reading.albumMembers(identifier) : []
-        let album = try await session.editing.updateAlbum(identifier, edit: edit, includeHiddenAssets: hidden)
-        if edit.changesContent {
-            try CollectionVerification.check(
-                edit, before: before, after: try await session.reading.albumMembers(identifier), noun: "album")
-        }
+        let before = try await session.reading.albumMembers(identifier)
+        let album = try await session.editing.updateAlbum(identifier, edit: edit)
+        try CollectionVerification.check(edit, before: before, after: try await session.reading.albumMembers(identifier))
         return receipt(arguments, session.notes, format.rows([album]), objects: [object(album)])
     }
 
@@ -270,9 +255,9 @@ extension PhotoTools {
         let known = try await session.reading.album(identifier)
         concerning([object(known)])
         try requireName(expected, is: Naming.collection(known), kind: "album")
-        var edit = CollectionEdit()
+        var edit = AlbumEdit()
         edit.title = title
-        let album = try await session.editing.updateAlbum(identifier, edit: edit, includeHiddenAssets: false)
+        let album = try await session.editing.updateAlbum(identifier, edit: edit)
         if album.localizedTitle != title {
             throw ToolError.writeNotVerified("the album's title is \(ToolStandard.echo(album.localizedTitle ?? "empty"))")
         }
@@ -301,26 +286,22 @@ extension PhotoTools {
             throw ToolError.writeNotVerified("the folder's title is \(ToolStandard.echo(folder.localizedTitle ?? "empty"))")
         }
         if !children.isEmpty {
-            var edit = CollectionEdit()
+            var edit = FolderEdit()
             edit.add = children
             try CollectionVerification.check(
-                edit, before: [], after: try await session.reading.folderChildren(folder.localIdentifier), noun: "folder")
+                edit, before: [], after: try await session.reading.folderChildren(folder.localIdentifier))
         }
         return receipt(arguments, session.notes, format.rows([folder]), objects: [object(folder)])
     }
 
     func updateFolder(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
         let identifier = try arguments.optionalString("localIdentifier")
-        let edit = try arguments.collectionEdit(identifiersName: "ChildCollections")
-        guard !edit.isEmpty else { throw ToolError.nothingToChange }
+        let edit = try arguments.folderEdit()
         let known = try await session.reading.folder(identifier)
         concerning([object(known)])
-        let before = edit.changesContent ? try await session.reading.folderChildren(identifier) : []
+        let before = try await session.reading.folderChildren(identifier)
         let folder = try await session.editing.updateFolder(identifier, edit: edit)
-        if edit.changesContent {
-            try CollectionVerification.check(
-                edit, before: before, after: try await session.reading.folderChildren(identifier), noun: "folder")
-        }
+        try CollectionVerification.check(edit, before: before, after: try await session.reading.folderChildren(identifier))
         return receipt(arguments, session.notes, format.rows([folder]), objects: [object(folder)])
     }
 
@@ -331,7 +312,7 @@ extension PhotoTools {
         let known = try await session.reading.folder(identifier)
         concerning([object(known)])
         try requireName(expected, is: Naming.collection(known), kind: "folder")
-        var edit = CollectionEdit()
+        var edit = FolderEdit()
         edit.title = title
         let folder = try await session.editing.updateFolder(identifier, edit: edit)
         if folder.localizedTitle != title {

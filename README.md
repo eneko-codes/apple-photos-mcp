@@ -8,6 +8,8 @@ Every name is PhotoKit's. Arguments and results use `PHAsset`, `PHAssetCollectio
 
 Every object is shown by a name beside its identifier. An asset is its original file name, its date and time in this Mac's time zone, and its caption (cut to 40 characters) when it has one, such as `IMG_0042.HEIC, 2026-08-12 09:30, caption: Sunset`. An album or a folder is its path of folder titles ending in its own title, such as `Trips/2026/Italy`. Renaming an album or a folder is its own tool, which needs the present name, and the update tools refuse a `title`. Deleting assets, albums and folders, reverting an asset and editing an asset need the present name (`expected_name`, or `expected_names` in the order of the identifiers) and `confirm=true`; a name that differs leaves everything as it was and the error gives the present one.
 
+Hidden photos are left out by PhotoKit itself. Every fetch of photos, by identifier too, sets `includeHiddenAssets` to `false` and carries the predicate `isHidden == NO`, a key Apple documents as supported. The server does not check what Photos returns, so the exclusion holds as far as PhotoKit applies it. No argument asks for hidden photos and no tool hides or unhides one. PhotoKit has no such filter for the change history and for identifier mapping, so there the server gives only what a fetch with that exclusion returns. The status, every listing of photos, identifier mapping and the change history of photos say that hidden ones are left out, never whether there are any, and an identifier that no fetch returns gets the same answer whether its photo is hidden, deleted or unknown, except in the cloud identifier case under Known limits.
+
 Arguments are checked before Photos is asked for access, so a call refused for its arguments never opens the permission dialog.
 
 Not affiliated with or endorsed by Apple Inc.
@@ -36,7 +38,7 @@ Not affiliated with or endorsed by Apple Inc.
 
 Filters are typed `predicate` and `sortDescriptors` terms over the keys `PHFetchOptions` documents. Photos cannot search rating, added date or location, so no tool does.
 
-**The one declared exception to "no logic of its own": `photos_list` `query`.** PhotoKit has no predicate for text, so this server filters itself: after Apple's predicate, album and dates have narrowed, it examines assets in the listing's order (with extended metadata prefetched) and keeps those whose caption, keywords or original filename contain the text, ignoring case and diacritics. It examines at most 5000 assets within 20 seconds; when assets are left unexamined the result says so with the standard scan notice and the predicate that goes on, and it never claims a total it did not count. Hidden assets stay excluded without `includeHiddenAssets`.
+**The one declared exception to "no logic of its own": `photos_list` `query`.** PhotoKit has no predicate for text, so this server filters itself: after Apple's predicate, album and dates have narrowed, it examines assets in the listing's order (with extended metadata prefetched) and keeps those whose caption, keywords or original filename contain the text, ignoring case and diacritics. It examines at most 5000 assets within 20 seconds; when assets are left unexamined the result says so with the standard scan notice and the predicate that goes on, and it never claims a total it did not count.
 
 ## What it can reach
 
@@ -46,7 +48,7 @@ The server runs inside the macOS App Sandbox, signed with these entitlements:
 - `com.apple.security.files.downloads.read-write`: `~/Downloads`, the one folder files go to (`photos_export_resource`) and come from (`photos_create_asset`, `photos_edit_asset`). There is no setting for folders and no other folder: macOS refuses the rest, and the code names `~/Downloads` in its error before asking Photos anything. macOS may ask once for access to Downloads.
 - `com.apple.security.temporary-exception.files.home-relative-path.read-write` for `/Library/Logs/codes.eneko.mcp/`: the log below.
 
-Exports go straight into `~/Downloads`, under the resource's own name, with ` 2`, ` 3` added when the name is taken. Nothing is overwritten: the file is written to a hidden staging folder inside Downloads and linked to its final name only if that name is free, so a failed or abandoned export leaves no partial file. The staging folder goes with the call; one left by a call that died is removed by the next export, which lists only that hidden folder and nothing else in Downloads. Imports copy files into the library and never move or remove them.
+Exports go straight into `~/Downloads`, under the resource's own name, with ` 2`, ` 3` added when the name is taken. Nothing is overwritten: the file is written to a hidden staging folder inside Downloads and linked to its final name only if that name is free, so a failed or abandoned export leaves no partial file. The staging folder goes with the call; one left by a call that died is removed by the first export made a day or more later, which lists only that hidden folder and nothing else in Downloads. Imports copy files into the library and never move or remove them.
 
 ## Log
 
@@ -60,10 +62,12 @@ Run `./scripts/pack.sh`. It builds the release binary for Apple silicon, takes t
 
 ## Known limits
 
-What ran against the packed binary: `initialize`, `tools/list` and calls refused for their arguments, none of which touches Photos. What ran against fakes: every tool, every refusal, every read-back and every bound, in the test suite. What did not run: any tool against Photos with this build, so the Downloads-only access, the names and `expected_name` checks and the handling of image answers have not been seen working on a real library.
+What ran against fakes: every tool, every refusal, every read-back and every bound, in the test suite. What ran with the packed 2.1.0 on macOS 27.3, against a real library with full access and one invented image: importing it from Downloads, putting it in a new album, `photos_get`, `photos_list` on the library and on the album, identifier mapping, the change history and deleting the album. The other tools have not run against Photos with this version, so the handling of image answers, exports, edits and deleting photos have not been seen working in it.
 
-Seen on macOS 27.3 against a real library with invented images, with the same PhotoKit calls: importing, exporting, properties, caption and keywords, the text query, editing and reverting, showing an image, albums and folders, cloud identifiers, the change history and deleting.
+Seen on macOS 27.3 against a real library with invented images, with an earlier version whose calls were the same except those named under "Not exercised": importing, exporting, properties, caption and keywords, the text query, editing and reverting, showing an image, albums and folders, cloud identifiers, the change history and deleting.
 
+- With 2.1.0, Photos left a hidden photo out while its Hidden album was not locked. Every call below found the photo before it was hidden and none did afterwards: `photos_get`, `photos_list` on its album and on the library by `localIdentifier`, and `photos_map_identifiers` from its local identifier. The way back, from its cloud identifier, was tried only afterwards and answered `notVisible`. The fetch by identifier matters most, because the SDK header says it includes hidden photos by default.
+- A change token was still good a day later, in a new process.
 - Deleting assets, an album or a folder makes Photos ask for confirmation on screen; importing, editing and reverting did not. A call abandoned after 55 seconds is still applied if someone answers later; the error says so.
 - Creating an album or a folder makes Photos report the user's other albums as updated in the change history, although the request names only the new one.
 - In one session `photos_get_image` got no image and no error from Photos three times in a row, just after an import and an edit. The same steps worked every time afterwards, and the cause is not known. A later callback without an image can no longer replace one already delivered, a lower-quality image is said to be one, and when no image arrives the error says what Photos answered, in words, and that asking again has worked.
@@ -73,15 +77,20 @@ Not exercised; these follow Apple's documentation and the SDK headers:
 - Whether `deleteAssets` moves assets to Recently Deleted. No tool lists or restores that album: PhotoKit has no interface for it.
 - Whether iCloud downloads need the network entitlement. The sandbox has none; an asset not on this Mac fails unless `isNetworkAccessAllowed=true` works without it.
 - Which documented predicate and sort keys Photos rejects for each class, and the `mediaSubtypes` bit test (`mediaSubtypes & mask != 0`), which is built as a format string the Photos documentation does not spell out.
-- Hidden assets: with the "require authentication" setting on, Photos withholds them even with `includeHiddenAssets=true`.
+- That Photos also excludes hidden photos from the fetches not named above, those of key assets and of a burst, and on other versions of macOS. The server relies on it everywhere and has no check of its own. A photo hidden after a call fetched it is still in that call's reply.
+- That a fetch by identifier, or of an album's members to read an edit back, returns every frame of a burst with `includeAllBurstAssets`, which the server sets there.
+- Which frames of a burst Photos returns when the burst's main photo is hidden. The server shows the frames it gets.
+- Whether adding to an album or taking photos out of it leaves its hidden members alone. The request, `PHAssetCollectionChangeRequest(for:)` without a list, names only the photos to add or remove, and Apple leaves the place of an added photo undefined.
+- Whether adding or removing one frame of a burst brings or takes its other frames. The read-back of an album allows for it: after adding, it checks that the earlier and the added photos are there; after removing, only that the removed ones are gone, so it would not notice another photo leaving with them.
 - `PHAssetResourceManager.writeData` overwriting an existing file: the server only ever writes to a name that does not exist.
-- Whether a change token survives archiving and a restart.
-- `photos_list_changes` without `includeHiddenAssets` drops hidden assets from inserted and updated identifiers; identifiers of deleted assets cannot be named and are always listed.
-- The read-back of `insertAssets`, `replaceAssets` and `moveAssets` (and the child-collection equivalents) assumes the positions `NSMutableArray` gives them; when an inserted or replacing identifier is already in the list only membership is compared.
+- What the change history says of a photo that is hidden or deleted. An inserted or updated photo is listed only if a fetch returns it. Deleted photos are never listed, because no fetch returns them; deleted albums and folders are, by identifier.
+- The read-back of `insertChildCollections`, `replaceChildCollections` and `moveChildCollections` assumes the positions `NSMutableArray` gives them; when an inserted or replacing identifier is already in the list only membership is compared.
 - `setLivePhotoVideoPlaybackEnabled`: Photos' own check for it exists only in the macOS 27.3 SDK. The server asks it by raw value and refuses when the system cannot answer.
 - The path of an album or a folder follows `PHCollectionList.fetchCollectionListsContaining`, one parent a level, up to 20 levels.
 
-Left out: the asset time zone (`timeZone`, macOS 27.3 SDK only), upload jobs, change observers, projects, Live Photo editing contexts, caching, `exportedAssetID`, `shouldMoveFile`, `requestExportSession`, `PHLivePhoto` and player items.
+Some traces of hidden photos remain. The change token and an album's `modificationDate` move when anything changes, which may include a hidden photo. Each change the history reads counts as at least one towards `limit`, so a page may list nothing and still say that more changes exist, for instance when its changes are only of photos no fetch returns; the result says so. If Photos returns its Hidden album among the smart albums or as a changed album, it is listed like any other, and the exclusion leaves its contents empty. An album that lists as empty may hold hidden photos, and deleting it takes them out of it; they stay in the library. A cloud identifier that matches several photos is answered with those a fetch returns, so a single match may not be the only one; and because Photos looks for a synced record first and for equal content second, the identifier of a deleted photo may lead to a copy of it while that of a hidden one answers `notVisible`. The log keeps the expected names a call was given and the names it recorded while a photo was not hidden; version 2.0.1 and earlier could reach hidden photos, so their entries may name one.
+
+Left out: inserting, replacing and moving photos by position in an album, because PhotoKit takes positions from a fetch of the album's photos, that fetch lacks the hidden ones, and Apple does not say what becomes of a photo missing from it; `estimatedAssetCount`, which may count hidden members (`photos_list` on an album gives the number a fetch returns), the asset time zone (`timeZone`, macOS 27.3 SDK only), upload jobs, change observers, projects, Live Photo editing contexts, caching, `exportedAssetID`, `shouldMoveFile`, `requestExportSession`, `PHLivePhoto` and player items.
 
 ## Licence
 

@@ -39,7 +39,14 @@ public struct Format: Sendable {
 
     func name(_ asset: AssetRecord) -> String { Naming.asset(asset, calendar: calendar) }
 
-    static let unnamed = "no object with this identifier is visible to this call"
+    func touched(_ object: LibraryObject) -> TouchedObject {
+        switch object {
+        case .asset(let record): Naming.object(record, calendar: calendar)
+        case .collection(let record): Naming.object(record)
+        }
+    }
+
+    func name(_ object: LibraryObject) -> String { touched(object).name }
 
     func value(_ location: LocationRecord?) -> Value {
         guard let location else { return .null }
@@ -63,7 +70,7 @@ public struct Format: Sendable {
             "pixelHeight": .int(asset.pixelHeight), "creationDate": date(asset.creationDate),
             "modificationDate": date(asset.modificationDate), "addedDate": date(asset.addedDate),
             "location": value(asset.location), "duration": Self.rounded(asset.duration, decimals: 3),
-            "isHidden": .bool(asset.isHidden), "isFavorite": .bool(asset.isFavorite),
+            "isFavorite": .bool(asset.isFavorite),
             "rating": .int(asset.rating), "burstIdentifier": Self.text(asset.burstIdentifier),
             "burstSelectionTypes": Self.strings(asset.burstSelectionTypes),
             "representsBurst": .bool(asset.representsBurst),
@@ -98,7 +105,6 @@ public struct Format: Sendable {
         if collection.kind == CollectionRecord.assetCollectionKind {
             fields["assetCollectionType"] = Self.text(collection.assetCollectionType)
             fields["assetCollectionSubtype"] = Self.text(collection.assetCollectionSubtype)
-            fields["estimatedAssetCount"] = collection.estimatedAssetCount.map(Value.int) ?? .null
         } else {
             fields["collectionListType"] = Self.text(collection.collectionListType)
             fields["collectionListSubtype"] = Self.text(collection.collectionListSubtype)
@@ -131,45 +137,46 @@ public struct Format: Sendable {
         return ["domain": .string(failure.domain), "code": .int(failure.code), "name": text(failure.name)]
     }
 
-    func mappings(_ mappings: [IdentifierMapping], names: [String: String]) -> String {
+    func mappings(_ mappings: [IdentifierMapping]) -> String {
         Self.json(
             .array(
                 mappings.map { mapping in
                     [
                         "requested": .string(mapping.requested),
-                        "localIdentifier": Self.text(mapping.localIdentifier),
-                        "name": mapping.localIdentifier.map { .string(names[$0] ?? Self.unnamed) } ?? .null,
+                        "localIdentifier": Self.text(mapping.object?.localIdentifier),
+                        "name": Self.text(mapping.object.map(name)),
                         "cloudIdentifier": Self.text(mapping.cloudIdentifier),
-                        "matchingLocalIdentifiers": Self.strings(mapping.matchingLocalIdentifiers),
+                        "matchingLocalIdentifiers": Self.strings(mapping.matches.map(\.localIdentifier)),
                         "error": Self.failure(mapping.failure),
                     ]
                 }))
     }
 
-    func changes(_ batch: ChangeBatch, names: [String: String]) -> String {
-        func named(_ identifiers: [String]) -> Value {
-            .array(
-                identifiers.map {
-                    ["localIdentifier": .string($0), "name": names[$0].map(Value.string) ?? .null]
-                })
-        }
-        return Self.json(
+    func changes(_ batch: ChangeBatch) -> String {
+        Self.json(
             [
                 "currentChangeToken": .string(batch.currentChangeToken),
                 "continueFrom": Self.text(batch.continueFrom),
-                "changes": .array(
-                    batch.changes.map { change in
-                        [
-                            "objectType": .string(change.objectType),
-                            "inserted": named(change.inserted),
-                            "updated": named(change.updated),
-                            "deleted": named(change.deleted),
-                            "insertedTotal": .int(change.insertedTotal),
-                            "updatedTotal": .int(change.updatedTotal),
-                            "deletedTotal": .int(change.deletedTotal),
-                        ]
-                    }),
+                "changes": .array(batch.changes.map(value)),
             ])
+    }
+
+    func value(_ change: ChangeRecord) -> Value {
+        func named(_ objects: [LibraryObject]) -> Value {
+            .array(objects.map { ["localIdentifier": .string($0.localIdentifier), "name": .string(name($0))] })
+        }
+        var fields: [String: Value] = [
+            "objectType": .string(change.objectType),
+            "inserted": named(change.inserted),
+            "updated": named(change.updated),
+            "insertedTotal": .int(change.insertedTotal),
+            "updatedTotal": .int(change.updatedTotal),
+        ]
+        if change.objectType != ChangeRecord.assetType {
+            fields["deleted"] = Self.strings(change.deletedCollections)
+            fields["deletedTotal"] = .int(change.deletedCollectionsTotal)
+        }
+        return .object(fields)
     }
 
     func deletion(_ deletion: FolderDeletion) -> String {

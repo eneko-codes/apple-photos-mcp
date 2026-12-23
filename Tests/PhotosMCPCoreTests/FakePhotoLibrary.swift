@@ -17,19 +17,18 @@ enum Fixtures {
     static func identifier(_ suffix: String) -> String { "FAKE-\(suffix)/L0/001" }
 
     static func asset(
-        _ suffix: String, at date: Date? = nil, mediaType: String = "image", favorite: Bool = false,
-        hidden: Bool = false
+        _ suffix: String, at date: Date? = nil, mediaType: String = "image", favorite: Bool = false
     ) -> AssetRecord {
         AssetRecord(
             localIdentifier: identifier(suffix), mediaType: mediaType, pixelWidth: 4032, pixelHeight: 3024,
-            creationDate: date ?? Fixtures.date(2026, 8, 9), isHidden: hidden, isFavorite: favorite,
+            creationDate: date ?? Fixtures.date(2026, 8, 9), isFavorite: favorite,
             originalFilename: "IMG_\(suffix).HEIC")
     }
 
     static func album(_ suffix: String, title: String) -> CollectionRecord {
         CollectionRecord(
             localIdentifier: identifier(suffix), localizedTitle: title, assetCollectionType: "album",
-            assetCollectionSubtype: "albumRegular", estimatedAssetCount: 0, canContainAssets: true,
+            assetCollectionSubtype: "albumRegular", canContainAssets: true,
             allowedEditOperations: ["rename": true, "delete": true], path: title)
     }
 
@@ -39,6 +38,12 @@ enum Fixtures {
             localizedTitle: title, collectionListType: "folder", collectionListSubtype: "regularFolder",
             canContainCollections: true, allowedEditOperations: ["rename": true, "delete": true], path: title)
     }
+}
+
+struct FakeChange {
+    var inserted: Set<String> = []
+    var updated: Set<String> = []
+    var deleted: Set<String> = []
 }
 
 final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unchecked Sendable {
@@ -57,11 +62,10 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         var deleted: [String] = []
         var updateIgnored = false
         var hang = false
-        var changeCount = 1
-        var wideChange = 0
+        var changes = [FakeChange(inserted: [Fixtures.identifier("A0")])]
+        var cloudMatches: [String: [String]] = [:]
         var children: [String: [String]] = [:]
         var ignoreDeletes = false
-        var changesHiddenFlag: [Bool] = []
         var exportFailsAfterPartialWrite = false
         var ignoreMembership = false
         var metadata: [String: (caption: String?, keywords: [String], filename: String?)] = [:]
@@ -89,14 +93,18 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
 
     func unavailabilityReason() -> FailureRecord? { nil }
 
-    private func visible(_ includeHidden: Bool) -> [AssetRecord] {
-        state.withLock { $0.assets }.filter { includeHidden || !$0.isHidden }
+    private var assets: [AssetRecord] { state.withLock { $0.assets } }
+
+    private func objects(_ identifiers: [String]) -> [String: LibraryObject] {
+        let collections = state.withLock { $0.albums + $0.folders }
+        let objects = assets.map(LibraryObject.asset) + collections.map(LibraryObject.collection)
+        return Dictionary(uniqueKeysWithValues: objects.map { ($0.localIdentifier, $0) })
+            .filter { identifiers.contains($0.key) }
     }
 
     private func matches(_ asset: AssetRecord, _ term: Term<AssetKey>) -> Bool {
         switch (term.key, term.operand) {
         case (.isFavorite, .flag(let flag)): return (asset.isFavorite == flag) == (term.predicateOperator == .equal)
-        case (.isHidden, .flag(let flag)): return (asset.isHidden == flag) == (term.predicateOperator == .equal)
         case (.mediaType, .names(let names)): return names.contains(asset.mediaType) == (term.predicateOperator != .notEqual)
         case (.creationDate, .date(let date)):
             guard let created = asset.creationDate else { return false }
@@ -107,7 +115,7 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
 
     func assets(_ query: AssetQuery, limit: Int, offset: Int) async throws -> PhotoPage<AssetRecord> {
         if state.withLock({ $0.hang }) { try await Task.sleep(for: .seconds(60)) }
-        var rows = visible(query.includeHiddenAssets).filter { asset in query.terms.allSatisfy { matches(asset, $0) } }
+        var rows = assets.filter { asset in query.terms.allSatisfy { matches(asset, $0) } }
         if case .collection(let identifier, _) = query.source {
             let members = state.withLock { $0.membership[identifier] ?? [] }
             rows = members.compactMap { member in rows.first { $0.localIdentifier == member } }
@@ -126,14 +134,13 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
     func searchAssets(
         _ query: AssetQuery, text: String, limit: Int, offset: Int, ceiling: Int, budget: Duration
     ) async throws -> TextSearchResult {
-        var rows = visible(query.includeHiddenAssets).filter { asset in query.terms.allSatisfy { matches(asset, $0) } }
+        var rows = assets.filter { asset in query.terms.allSatisfy { matches(asset, $0) } }
         rows.sort {
             let (left, right) = ($0.creationDate ?? .distantPast, $1.creationDate ?? .distantPast)
             return left == right ? $0.localIdentifier < $1.localIdentifier : left > right
         }
-        let order = Array(0..<min(rows.count, ceiling))
         return TextScan.run(
-            order: order, total: rows.count, offset: offset, limit: limit, deadline: ContinuousClock.now + budget,
+            order: Array(rows.indices.prefix(ceiling)), total: rows.count, offset: offset, limit: limit, deadline: ContinuousClock.now + budget,
             examine: { index in
                 let meta = self.state.withLock { $0.metadata[rows[index].localIdentifier] }
                 return (
@@ -151,19 +158,9 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         state.withLock { $0.children[identifier ?? ""] ?? [] }
     }
 
-    func assetRecords(_ identifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord] {
-        let rows = visible(includeHiddenAssets)
+    func assetRecords(_ identifiers: [String]) async throws -> [AssetRecord] {
+        let rows = assets
         return identifiers.compactMap { identifier in rows.first { $0.localIdentifier == identifier } }
-    }
-
-    func collectionRecords(_ identifiers: [String]) async throws -> [CollectionRecord] {
-        let rows = state.withLock { $0.albums + $0.folders }
-        return identifiers.compactMap { identifier in rows.first { $0.localIdentifier == identifier } }
-    }
-
-    func existingAssets(_ identifiers: [String]) async -> Set<String> {
-        let present = Set(state.withLock { $0.assets }.map(\.localIdentifier))
-        return Set(identifiers.filter(present.contains))
     }
 
     func existingCollections(_ identifiers: [String]) async -> Set<String> {
@@ -171,10 +168,10 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return Set(identifiers.filter(present.contains))
     }
 
-    func detail(of identifier: String, includeHiddenAssets: Bool, albumLimit: Int, albumOffset: Int) async throws
+    func detail(of identifier: String, albumLimit: Int, albumOffset: Int) async throws
         -> AssetDetail
     {
-        guard let asset = visible(includeHiddenAssets).first(where: { $0.localIdentifier == identifier }) else {
+        guard let asset = assets.first(where: { $0.localIdentifier == identifier }) else {
             throw ToolError.assetNotFound(identifier)
         }
         let containing = state.withLock { state in
@@ -188,21 +185,21 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
     }
 
     func image(_ request: ImageRequest) async throws -> ImageResult {
-        guard visible(request.includeHiddenAssets).contains(where: { $0.localIdentifier == request.localIdentifier }) else {
+        guard assets.contains(where: { $0.localIdentifier == request.localIdentifier }) else {
             throw ToolError.assetNotFound(request.localIdentifier)
         }
         return ImageResult(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), mimeType: "image/jpeg", pixelWidth: request.width, pixelHeight: request.height)
     }
 
-    func resources(of identifier: String, includeHiddenAssets: Bool) async throws -> [ResourceRecord] {
-        guard visible(includeHiddenAssets).contains(where: { $0.localIdentifier == identifier }) else {
+    func resources(of identifier: String) async throws -> [ResourceRecord] {
+        guard assets.contains(where: { $0.localIdentifier == identifier }) else {
             throw ToolError.assetNotFound(identifier)
         }
         return state.withLock { $0.resources[identifier] ?? [] }
     }
 
     func exportResource(
-        of identifier: String, includeHiddenAssets: Bool, type: String, to destination: URL, isNetworkAccessAllowed: Bool
+        of identifier: String, type: String, to destination: URL, isNetworkAccessAllowed: Bool
     ) async throws -> ExportedResource {
         if state.withLock({ $0.exportFailsAfterPartialWrite }) {
             try Data("part".utf8).write(to: destination)
@@ -243,30 +240,33 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
     }
 
     func identifierMappings(forLocalIdentifiers identifiers: [String]) async throws -> [IdentifierMapping] {
-        identifiers.map { IdentifierMapping(requested: $0, localIdentifier: $0, cloudIdentifier: "cloud-\($0)") }
+        IdentifierMapping.mappings(forLocalIdentifiers: identifiers, fetched: objects(identifiers)) { fetched in
+            Dictionary(uniqueKeysWithValues: fetched.map { ($0, .success("cloud-\($0)")) })
+        }
     }
 
     func identifierMappings(forCloudIdentifiers identifiers: [String], syncedOnly: Bool) async throws -> [IdentifierMapping] {
-        identifiers.map { IdentifierMapping(requested: $0, localIdentifier: String($0.dropFirst(6)), cloudIdentifier: $0) }
+        identifiers.map { identifier in
+            let candidates = state.withLock { $0.cloudMatches[identifier] } ?? [String(identifier.dropFirst(6))]
+            return IdentifierMapping.mapping(
+                forCloudIdentifier: identifier, candidates: .success(candidates), fetched: objects(candidates))
+        }
     }
 
     func currentChangeToken() async throws -> String { "token-now" }
 
-    func changes(since token: String, objectType: String, identifierLimit: Int, includeHiddenAssets: Bool) async throws -> ChangeBatch {
-        state.withLock { $0.changesHiddenFlag.append(includeHiddenAssets) }
-        let count = state.withLock { $0.changeCount }
-        let wide = state.withLock { $0.wideChange }
-        if wide > 0 {
-            let identifiers = (0..<min(wide, identifierLimit)).map { Fixtures.identifier("W\($0)") }
-            let change = ChangeRecord(changeToken: "token-wide", objectType: objectType, inserted: identifiers, updated: [], deleted: [])
-            return ChangeBatch(changes: [change], moreChangesExist: false, continueFrom: nil, currentChangeToken: "token-now")
+    func changes(since token: String, objectType: String, identifierLimit: Int) async throws -> ChangeBatch {
+        let alreadyRead = Int(token.dropFirst("token-".count).prefix(while: \.isNumber)) ?? 0
+        let changes = state.withLock { Array($0.changes.enumerated()) }.dropFirst(alreadyRead)
+        return ChangeBatch(reading: changes, identifierLimit: identifierLimit, currentChangeToken: "token-now") {
+            position, remaining in
+            let (offset, change) = position
+            let changeToken = "token-\(offset + 1)" + String(repeating: "T", count: 400)
+            let record = ChangeRecord(
+                changeToken: changeToken, objectType: objectType, inserted: change.inserted, updated: change.updated,
+                deleted: change.deleted, limit: remaining, fetch: objects, record: { $0 })
+            return (changeToken, record)
         }
-        let changes = (1...count).map {
-            ChangeRecord(
-                changeToken: "token-\($0)" + String(repeating: "T", count: count > 1 ? 400 : 0), objectType: objectType,
-                inserted: ["a", "b", "c"], updated: [], deleted: [], insertedTotal: count > 1 ? 3 : 5)
-        }
-        return ChangeBatch(changes: changes, moreChangesExist: true, continueFrom: changes.last?.changeToken, currentChangeToken: "token-now")
     }
 
     func createAsset(resources: [ResourceInput], originalResourceChoice: String?, edits: AssetEdits) async throws
@@ -280,14 +280,13 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return asset
     }
 
-    func updateAssets(_ identifiers: [String], includeHiddenAssets: Bool, edits: AssetEdits) async throws -> [AssetRecord] {
+    func updateAssets(_ identifiers: [String], edits: AssetEdits) async throws -> [AssetRecord] {
         try state.withLock { state in
             for identifier in identifiers {
-                guard let index = state.assets.firstIndex(where: { $0.localIdentifier == identifier && (includeHiddenAssets || !$0.isHidden) })
+                guard let index = state.assets.firstIndex(where: { $0.localIdentifier == identifier })
                 else { throw ToolError.assetNotFound(identifier) }
                 if state.updateIgnored { continue }
                 if let favorite = edits.isFavorite { state.assets[index].isFavorite = favorite }
-                if let hidden = edits.isHidden { state.assets[index].isHidden = hidden }
                 if let rating = edits.rating { state.assets[index].rating = rating }
             }
             return state.assets.filter { identifiers.contains($0.localIdentifier) }
@@ -299,11 +298,18 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return Fixtures.asset("EDITED")
     }
 
-    func revertAsset(_ identifier: String, includeHiddenAssets: Bool, originalResourceChoice: String?) async throws -> AssetRecord {
+    func revertAsset(_ identifier: String, originalResourceChoice: String?) async throws -> AssetRecord {
         Fixtures.asset("REVERTED")
     }
 
-    func createAlbum(title: String, assetIdentifiers: [String], includeHiddenAssets: Bool) async throws -> CollectionRecord {
+    private func requireAssets(_ identifiers: [String]) throws {
+        let present = Set(assets.map(\.localIdentifier))
+        let missing = identifiers.filter { !present.contains($0) }
+        guard missing.isEmpty else { throw ToolError.assetsNotFound(missing) }
+    }
+
+    func createAlbum(title: String, assetIdentifiers: [String]) async throws -> CollectionRecord {
+        try requireAssets(assetIdentifiers)
         let album = Fixtures.album("ALBUM\(state.withLock { $0.albums.count })", title: title)
         state.withLock {
             $0.albums.append(album)
@@ -312,16 +318,17 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return album
     }
 
-    func updateAlbum(_ identifier: String, edit: CollectionEdit, includeHiddenAssets: Bool) async throws -> CollectionRecord {
-        try state.withLock { state in
+    func updateAlbum(_ identifier: String, edit: AlbumEdit) async throws -> CollectionRecord {
+        try requireAssets(edit.add + edit.remove)
+        return try state.withLock { state in
             guard let index = state.albums.firstIndex(where: { $0.localIdentifier == identifier }) else {
                 throw ToolError.collectionNotFound(kind: "album", identifier: identifier)
             }
             if let title = edit.title { state.albums[index].localizedTitle = title }
             if !state.ignoreMembership {
                 var members = state.membership[identifier, default: []]
-                members = CollectionVerification.expected(edit, before: members)
-                state.membership[identifier] = members
+                members += edit.add.filter { !members.contains($0) }
+                state.membership[identifier] = members.filter { !edit.remove.contains($0) }
             }
             return state.albums[index]
         }
@@ -336,7 +343,7 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return folder
     }
 
-    func updateFolder(_ identifier: String?, edit: CollectionEdit) async throws -> CollectionRecord {
+    func updateFolder(_ identifier: String?, edit: FolderEdit) async throws -> CollectionRecord {
         state.withLock { state in
             if let title = edit.title, let index = state.folders.firstIndex(where: { $0.localIdentifier == identifier }) {
                 state.folders[index].localizedTitle = title
@@ -348,9 +355,9 @@ final class FakePhotoLibrary: PhotosReading, PhotosEditing, PhotosDeleting, @unc
         return try await folder(identifier)
     }
 
-    func deleteAssets(_ identifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord] {
+    func deleteAssets(_ identifiers: [String]) async throws -> [AssetRecord] {
         try state.withLock { state in
-            let found = state.assets.filter { identifiers.contains($0.localIdentifier) && (includeHiddenAssets || !$0.isHidden) }
+            let found = state.assets.filter { identifiers.contains($0.localIdentifier) }
             guard found.count == identifiers.count else { throw ToolError.assetsNotFound(identifiers) }
             if !state.ignoreDeletes { state.assets.removeAll { identifiers.contains($0.localIdentifier) } }
             state.deleted += identifiers
