@@ -380,7 +380,6 @@ public final class Arguments {
         }
         if let location { edits.location = .set(location) } else if clear { edits.location = .clear }
         edits.isFavorite = try optionalBool("isFavorite")
-        edits.isHidden = try optionalBool("isHidden")
         if let raw = given("rating") {
             guard let rating = raw.intValue, (0...5).contains(rating) else {
                 throw ToolError.badArgument(name: "rating", reason: "a whole number from 0 (unset) to 5 was expected")
@@ -405,24 +404,35 @@ public final class Arguments {
         return edits
     }
 
-    public func collectionEdit(identifiersName: String) throws -> CollectionEdit {
-        var edit = CollectionEdit()
-        edit.add = try identifiers("add\(identifiersName)", required: false)
-        edit.remove = try identifiers("remove\(identifiersName)", required: false)
-        if let fields = try object("insert\(identifiersName)", allowed: ["identifiers", "indexes"]) {
-            let argument = "insert\(identifiersName)"
+    public func albumEdit() throws -> AlbumEdit {
+        var edit = AlbumEdit()
+        edit.add = try identifiers("addAssets", required: false)
+        edit.remove = try identifiers("removeAssets", required: false)
+        guard edit.add.isEmpty || edit.remove.isEmpty else {
+            throw ToolError.conflictingArguments("Give at most one of addAssets and removeAssets in one call.")
+        }
+        guard edit != AlbumEdit() else { throw ToolError.nothingToChange }
+        return edit
+    }
+
+    public func folderEdit() throws -> FolderEdit {
+        var edit = FolderEdit()
+        edit.add = try identifiers("addChildCollections", required: false)
+        edit.remove = try identifiers("removeChildCollections", required: false)
+        if let fields = try object("insertChildCollections", allowed: ["identifiers", "indexes"]) {
+            let argument = "insertChildCollections"
             edit.insert = .init(
                 identifiers: try Self.identifierList(fields, argument: argument),
                 indexes: try integers("indexes", in: fields, argument: argument))
         }
-        if let fields = try object("replace\(identifiersName)", allowed: ["identifiers", "indexes"]) {
-            let argument = "replace\(identifiersName)"
+        if let fields = try object("replaceChildCollections", allowed: ["identifiers", "indexes"]) {
+            let argument = "replaceChildCollections"
             edit.replace = .init(
                 identifiers: try Self.identifierList(fields, argument: argument),
                 indexes: try integers("indexes", in: fields, argument: argument))
         }
-        if let fields = try object("move\(identifiersName)", allowed: ["fromIndexes", "toIndex"]) {
-            let argument = "move\(identifiersName)"
+        if let fields = try object("moveChildCollections", allowed: ["fromIndexes", "toIndex"]) {
+            let argument = "moveChildCollections"
             guard let toIndex = fields["toIndex"]?.intValue, toIndex >= 0 else {
                 throw ToolError.badArgument(name: argument, reason: "toIndex must be a whole number of 0 or more")
             }
@@ -430,9 +440,10 @@ public final class Arguments {
         }
         let operations = [!edit.add.isEmpty, edit.insert != nil, !edit.remove.isEmpty, edit.replace != nil, edit.move != nil]
             .filter { $0 }.count
+        guard operations > 0 else { throw ToolError.nothingToChange }
         guard operations <= 1 else {
             throw ToolError.conflictingArguments(
-                "Give at most one of add\(identifiersName), insert\(identifiersName), remove\(identifiersName), replace\(identifiersName) and move\(identifiersName) in one call.")
+                "Give at most one of addChildCollections, insertChildCollections, removeChildCollections, replaceChildCollections and moveChildCollections in one call.")
         }
         return edit
     }

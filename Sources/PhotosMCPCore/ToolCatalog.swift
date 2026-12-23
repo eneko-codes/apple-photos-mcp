@@ -118,8 +118,6 @@ public enum ToolCatalog {
         "type": "boolean", "default": false, "description": "Acknowledges the act.",
     ]
 
-    private static let includeHiddenAssets = boolean("Includes hidden assets.", default: false)
-
     private static let isNetworkAccessAllowed = boolean(
         "Allows Photos to download the content from iCloud to this Mac.", default: false)
 
@@ -181,7 +179,6 @@ public enum ToolCatalog {
         "location": location,
         "clearLocation": boolean("Removes the asset's location."),
         "isFavorite": boolean("Marks the asset as a favorite."),
-        "isHidden": boolean("Hides the asset."),
         "rating": ["type": "integer", "minimum": 0, "maximum": 5, "description": "PHAsset.Rating; 0 is unset."],
         "caption": string("The asset's caption; an empty string clears it.", maxLength: Configuration.captionWidth),
         "addKeyword": keywords("Keywords to add."),
@@ -192,25 +189,12 @@ public enum ToolCatalog {
         assetProperties.merging(extra) { first, _ in first }
     }
 
-    private static func collectionOperations(_ things: String, _ noun: String) -> [String: Value] {
-        let indexed: (String) -> Value = { description in
-            object(
-                properties: [
-                    "identifiers": identifiers(things),
-                    "indexes": array(of: ["type": "integer"], "Positions in the list, one for each identifier."),
-                ], required: ["identifiers", "indexes"], description: description)
-        }
-        return [
-            "add\(noun)": identifiers(things),
-            "insert\(noun)": indexed("Inserts the identifiers at the indexes."),
-            "remove\(noun)": identifiers(things),
-            "replace\(noun)": indexed("Replaces the entries at the indexes with the identifiers."),
-            "move\(noun)": object(
-                properties: [
-                    "fromIndexes": array(of: ["type": "integer"], "Positions to move."),
-                    "toIndex": ["type": "integer", "description": "Where they go, counted after they are removed."],
-                ], required: ["fromIndexes", "toIndex"], description: "Moves entries inside the list."),
-        ]
+    private static func childrenAtIndexes(_ description: String) -> Value {
+        object(
+            properties: [
+                "identifiers": identifiers("albums or folders"),
+                "indexes": array(of: ["type": "integer"], "Positions in the list, one for each identifier."),
+            ], required: ["identifiers", "indexes"], description: description)
     }
 
     private static let readOnly = Tool.Annotations(
@@ -253,8 +237,7 @@ public enum ToolCatalog {
             "sortDescriptors": sortDescriptors(AssetKey.self),
             "query": string(
                 "Text to find in captions, keywords and original file names.", maxLength: Configuration.queryWidth),
-            "includeHiddenAssets": includeHiddenAssets,
-            "includeAllBurstAssets": boolean("Includes the hidden members of bursts.", default: false),
+            "includeAllBurstAssets": boolean("Includes every member of a burst, not only the picked ones.", default: false),
             "includeAssetSourceTypes": array(
                 of: ["type": "string", "enum": .array(PhotoNames.sourceType.map { .string($0) })],
                 "PHAssetSourceType values to include."),
@@ -266,7 +249,7 @@ public enum ToolCatalog {
         name: getName, title: "Get an asset",
         description: "Reads one asset with its properties, metadata, resources and albums.",
         inputSchema: object(properties: [
-            "localIdentifier": assetIdentifier, "includeHiddenAssets": includeHiddenAssets,
+            "localIdentifier": assetIdentifier,
             "limit": limit("albums", range: Configuration.albumsPerAssetRange, default: Configuration.defaultAlbumsPerAsset),
             "offset": offset("albums"),
             "character_offset": integer("Number of characters to skip.", range: Configuration.offsetRange, default: 0),
@@ -291,7 +274,7 @@ public enum ToolCatalog {
                     "width": number("Unit length.", range: 0...1), "height": number("Unit length.", range: 0...1),
                 ],
                 required: ["x", "y", "width", "height"], description: "A crop in unit coordinates of the original image."),
-            "isNetworkAccessAllowed": isNetworkAccessAllowed, "includeHiddenAssets": includeHiddenAssets,
+            "isNetworkAccessAllowed": isNetworkAccessAllowed,
         ], required: ["localIdentifier"]), annotations: readOnlyFromICloud, effect: .read, on: "asset")
 
     static let exportResource = Tool(
@@ -301,7 +284,7 @@ public enum ToolCatalog {
             "localIdentifier": assetIdentifier,
             "type": names(PhotoNames.resourceType, "PHAssetResourceType; left out, the photo, else the video, else the audio."),
             "filename": string("File name for the export instead of the resource's own.", maxLength: Configuration.filenameWidth),
-            "isNetworkAccessAllowed": isNetworkAccessAllowed, "includeHiddenAssets": includeHiddenAssets,
+            "isNetworkAccessAllowed": isNetworkAccessAllowed,
         ], required: ["localIdentifier"]), annotations: additiveFromICloud, effect: .create, on: "file",
         unconfirmedBecause: "It writes one new file in Downloads and never overwrites or removes a file; the only data that comes from outside the Mac is an iCloud download, which happens only when isNetworkAccessAllowed=true is passed.")
 
@@ -325,11 +308,10 @@ public enum ToolCatalog {
 
     static let updateAsset = Tool(
         name: updateAssetName, title: "Update assets",
-        description: "Changes the date, location, favorite, hidden, rating, caption and keywords of assets.",
+        description: "Changes the date, location, favorite, rating, caption and keywords of assets.",
         inputSchema: object(
             properties: edits([
                 "localIdentifiers": identifiers("assets"),
-                "includeHiddenAssets": includeHiddenAssets,
                 "setLivePhotoVideoPlaybackEnabled": boolean("Enables or disables the video of a Live Photo."),
             ]), required: ["localIdentifiers"]),
         annotations: replacing, effect: .update, on: "asset",
@@ -347,7 +329,7 @@ public enum ToolCatalog {
                 "formatIdentifier": string("PHAdjustmentData.formatIdentifier, the editing app's identifier."),
                 "formatVersion": string("PHAdjustmentData.formatVersion."),
                 "data": string("PHAdjustmentData.data, base64 encoded."),
-                "isNetworkAccessAllowed": isNetworkAccessAllowed, "includeHiddenAssets": includeHiddenAssets,
+                "isNetworkAccessAllowed": isNetworkAccessAllowed,
             ], required: ["localIdentifier", "expected_name", "confirm", "fileURL", "formatIdentifier", "formatVersion", "data"]),
         annotations: destructiveFromICloud, effect: .update, on: "asset")
 
@@ -359,7 +341,7 @@ public enum ToolCatalog {
                 "localIdentifier": assetIdentifier,
                 "expected_name": expectedName("asset"),
                 "originalResourceChoice": names(PhotoNames.originalResourceChoice, "Which resource of a RAW+JPEG asset is the base."),
-                "includeHiddenAssets": includeHiddenAssets, "confirm": confirm,
+                "confirm": confirm,
             ], required: ["localIdentifier", "expected_name", "confirm"]),
         annotations: destructive, effect: .delete, on: "asset")
 
@@ -370,7 +352,7 @@ public enum ToolCatalog {
             properties: [
                 "localIdentifiers": identifiers("assets"),
                 "expected_names": expectedNames,
-                "includeHiddenAssets": includeHiddenAssets, "confirm": confirm,
+                "confirm": confirm,
             ], required: ["localIdentifiers", "expected_names", "confirm"]),
         annotations: destructive, effect: .delete, on: "asset")
 
@@ -394,19 +376,20 @@ public enum ToolCatalog {
             properties: [
                 "title": string("The album's title.", maxLength: Configuration.titleWidth),
                 "addAssets": identifiers("assets to put in it"),
-                "includeHiddenAssets": includeHiddenAssets,
             ], required: ["title"]),
         annotations: additive, effect: .create, on: "album")
 
     static let updateAlbum = Tool(
         name: updateAlbumName, title: "Update an album",
-        description: "Adds, removes, replaces or reorders the assets in an album.",
+        description: "Adds assets to an album or takes them out of it.",
         inputSchema: object(
-            properties: collectionOperations("assets", "Assets").merging([
-                "localIdentifier": albumIdentifier, "includeHiddenAssets": includeHiddenAssets,
-            ]) { first, _ in first }, required: ["localIdentifier"]),
-        annotations: rearranging, effect: .update, on: "album",
-        unconfirmedBecause: "Taking assets out of an album never removes them from the library, and an order can be set again; the result lists the album as Photos stored it.")
+            properties: [
+                "localIdentifier": albumIdentifier,
+                "addAssets": identifiers("assets"),
+                "removeAssets": identifiers("assets"),
+            ], required: ["localIdentifier"]),
+        annotations: replacing, effect: .update, on: "album",
+        unconfirmedBecause: "Taking assets out of an album never removes them from the library, and they can be added again, though not at their former place; the result lists the album as Photos stored it.")
 
     static let renameAlbum = Tool(
         name: renameAlbumName, title: "Rename an album",
@@ -455,9 +438,18 @@ public enum ToolCatalog {
         name: updateFolderName, title: "Update a folder",
         description: "Adds, removes, replaces or reorders the albums and folders in a folder.",
         inputSchema: object(
-            properties: collectionOperations("albums or folders", "ChildCollections").merging([
-                "localIdentifier": string("localIdentifier of the folder; left out, the top level of the library.")
-            ]) { first, _ in first }),
+            properties: [
+                "localIdentifier": string("localIdentifier of the folder; left out, the top level of the library."),
+                "addChildCollections": identifiers("albums or folders"),
+                "insertChildCollections": childrenAtIndexes("Inserts the identifiers at the indexes."),
+                "removeChildCollections": identifiers("albums or folders"),
+                "replaceChildCollections": childrenAtIndexes("Replaces the entries at the indexes with the identifiers."),
+                "moveChildCollections": object(
+                    properties: [
+                        "fromIndexes": array(of: ["type": "integer"], "Positions to move."),
+                        "toIndex": ["type": "integer", "description": "Where they go, counted after they are removed."],
+                    ], required: ["fromIndexes", "toIndex"], description: "Moves entries inside the list."),
+            ]),
         annotations: rearranging, effect: .update, on: "folder",
         unconfirmedBecause: "Taking albums or folders out of a folder never deletes them, and an order can be set again; the result lists the folder as Photos stored it.")
 
@@ -500,6 +492,5 @@ public enum ToolCatalog {
             "changeToken": string("A token from an earlier change listing."),
             "objectType": names(PhotoNames.objectType, "PHObjectType.", default: "asset"),
             "limit": integer("Number of identifiers to list.", range: Configuration.changeIdentifierLimitRange, default: Configuration.defaultChangeIdentifierLimit),
-            "includeHiddenAssets": boolean("With objectType asset: includes the identifiers of hidden assets."),
         ]), annotations: readOnly, effect: .read, on: "change")
 }

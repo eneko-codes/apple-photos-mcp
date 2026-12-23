@@ -19,7 +19,7 @@ struct BoundsTests {
         let total = Configuration.defaultAssetLimit + 5
         let result = await call(ToolCatalog.listName, fake: FakePhotoLibrary(assets: assets(total)))
         let limit = Configuration.defaultAssetLimit
-        #expect(result.text.hasPrefix("Showing 1–\(limit) of \(total) assets. Pass offset=\(limit) for the next page.\n\n"))
+        #expect(result.text.hasPrefix("Showing 1–\(limit) of \(total) assets. Pass offset=\(limit) for the next page.\n\(PhotoTools.hiddenPhotosNote)\n\n"))
         #expect(rows(in: result.text, of: total) == Array(0..<limit))
         #expect(result.text.utf16.count <= ToolStandard.usualPage)
     }
@@ -30,8 +30,8 @@ struct BoundsTests {
         #expect(result.text.hasPrefix("No albums matched these arguments in the library this process can see.\n\n"))
     }
 
-    @Test("A result that holds everything carries no notice")
-    func noNoticeWhenComplete() async {
+    @Test("A result that holds everything carries no notice of a page")
+    func noPageNoticeWhenComplete() async {
         let result = await call(ToolCatalog.listName, fake: FakePhotoLibrary(assets: assets(3)))
         #expect(!result.text.contains("Showing"))
     }
@@ -50,12 +50,12 @@ struct BoundsTests {
     func pagesChain() async {
         let fake = FakePhotoLibrary(assets: assets(7))
         let first = await call(ToolCatalog.listName, ["limit": 3], fake: fake)
-        #expect(first.text.hasPrefix("Showing 1–3 of 7 assets. Pass offset=3 for the next page.\n\n"))
+        #expect(first.text.hasPrefix("Showing 1–3 of 7 assets. Pass offset=3 for the next page.\n\(PhotoTools.hiddenPhotosNote)\n\n"))
         let last = await call(ToolCatalog.listName, ["limit": 3, "offset": 6], fake: fake)
-        #expect(last.text.hasPrefix("Showing 7–7 of 7 assets. That is all.\n\n"))
+        #expect(last.text.hasPrefix("Showing 7–7 of 7 assets. That is all.\n\(PhotoTools.hiddenPhotosNote)\n\n"))
         #expect(rows(in: last.text, of: 7) == [6])
         let past = await call(ToolCatalog.listName, ["offset": 7], fake: fake)
-        #expect(past.text.hasPrefix("Showing 0 of 7 assets: offset=7 is past the end. That is all.\n\n"))
+        #expect(past.text.hasPrefix("Showing 0 of 7 assets: offset=7 is past the end. That is all.\n\(PhotoTools.hiddenPhotosNote)\n\n"))
     }
 
     @Test("Assets created at the same instant keep one order, by identifier, across pages")

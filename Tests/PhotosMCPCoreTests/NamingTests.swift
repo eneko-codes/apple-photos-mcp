@@ -69,14 +69,13 @@ struct NamingTests {
         #expect(albums.objects == [TouchedObject(name: "Trip", identifier: Fixtures.identifier("AL"))])
     }
 
-    @Test("Mapped identifiers and changed objects are named, and a deleted object says why it is not")
+    @Test("Mapped identifiers and changed objects are named")
     func mappingsAndChangesAreNamed() async {
-        let fake = FakePhotoLibrary(assets: [Fixtures.asset("a")])
-        let mapped = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": [.string(Fixtures.identifier("a")), "gone"]], fake: fake)
+        let fake = FakePhotoLibrary(assets: [Fixtures.asset("a"), Fixtures.asset("A0")])
+        let mapped = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": [.string(Fixtures.identifier("a"))]], fake: fake)
         #expect(mapped.text.contains("\"name\":\"IMG_a.HEIC, 2026-08-09 12:00\""))
-        #expect(mapped.text.contains("no object with this identifier is visible to this call"))
         let changes = await call(ToolCatalog.listChangesName, ["changeToken": "token-now"], fake: fake)
-        #expect(changes.text.contains("\"inserted\":[{"))
+        #expect(changes.text.contains("\"name\":\"IMG_A0.HEIC, 2026-08-09 12:00\""))
     }
 
     @Test("Every tool has a title, a declared effect and a kind of object")

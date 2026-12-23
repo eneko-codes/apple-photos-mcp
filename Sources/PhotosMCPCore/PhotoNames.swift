@@ -36,7 +36,7 @@ public enum PhotoNames {
         "any", "albumRegular", "albumSyncedEvent", "albumSyncedFaces", "albumSyncedAlbum",
         "albumImported", "albumMyPhotoStream", "albumCloudShared", "smartAlbumGeneric",
         "smartAlbumPanoramas", "smartAlbumVideos", "smartAlbumFavorites",
-        "smartAlbumTimelapses", "smartAlbumAllHidden", "smartAlbumRecentlyAdded",
+        "smartAlbumTimelapses", "smartAlbumRecentlyAdded",
         "smartAlbumBursts", "smartAlbumSlomoVideos", "smartAlbumUserLibrary",
         "smartAlbumSelfPortraits", "smartAlbumScreenshots", "smartAlbumDepthEffect",
         "smartAlbumLivePhotos", "smartAlbumAnimated", "smartAlbumLongExposures",

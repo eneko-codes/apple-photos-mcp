@@ -37,7 +37,7 @@ public protocol QueryKey: RawRepresentable, CaseIterable, Sendable where RawValu
 
 public enum AssetKey: String, QueryKey {
     case localIdentifier, creationDate, modificationDate, mediaType, mediaSubtypes, duration
-    case pixelWidth, pixelHeight, isFavorite, isHidden, burstIdentifier
+    case pixelWidth, pixelHeight, isFavorite, burstIdentifier
 
     public var kind: OperandKind {
         switch self {
@@ -47,18 +47,17 @@ public enum AssetKey: String, QueryKey {
         case .mediaSubtypes: .mediaSubtypes
         case .duration: .number
         case .pixelWidth, .pixelHeight: .integer
-        case .isFavorite, .isHidden: .flag
+        case .isFavorite: .flag
         }
     }
 }
 
 public enum AlbumKey: String, QueryKey {
-    case localIdentifier, localizedTitle, estimatedAssetCount
+    case localIdentifier, localizedTitle
 
     public var kind: OperandKind {
         switch self {
         case .localIdentifier, .localizedTitle: .text
-        case .estimatedAssetCount: .integer
         }
     }
 }
@@ -95,7 +94,6 @@ public struct AssetQuery: Sendable {
     public var source: AssetSource = .library
     public var terms: [Term<AssetKey>] = []
     public var sort: [SortKey<AssetKey>] = []
-    public var includeHiddenAssets = false
     public var includeAllBurstAssets = false
     public var includeAssetSourceTypes: [String] = []
 
@@ -104,6 +102,10 @@ public struct AssetQuery: Sendable {
     public var isNaturalOrder: Bool {
         if case .collection = source { return sort.isEmpty }
         return false
+    }
+
+    var effectiveSort: [SortKey<AssetKey>] {
+        sort.isEmpty ? [SortKey(key: .creationDate, ascending: false)] : sort
     }
 }
 

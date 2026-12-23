@@ -34,7 +34,7 @@ struct ArgumentsTests {
         #expect(PhotoMapping.mediaTypes.map(\.0) == PhotoNames.mediaType)
         #expect(PhotoMapping.mediaSubtypes.map(\.0) == PhotoNames.mediaSubtypes)
         #expect(PhotoMapping.resourceTypes.map(\.0) == PhotoNames.resourceType)
-        #expect(PhotoMapping.assetCollectionSubtypes.map(\.0) == PhotoNames.assetCollectionSubtype)
+        #expect(PhotoMapping.assetCollectionSubtypes.map(\.0).filter { $0 != "smartAlbumAllHidden" } == PhotoNames.assetCollectionSubtype)
         #expect(PhotoMapping.collectionListSubtypes.map(\.0) == PhotoNames.collectionListSubtype)
         #expect(PhotoMapping.collectionEditOperations.map(\.0) == PhotoNames.collectionEditOperations)
         #expect(PhotoMapping.sourceTypes.map(\.0) == PhotoNames.sourceType)

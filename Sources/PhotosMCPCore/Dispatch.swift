@@ -85,6 +85,14 @@ public struct PhotoTools: ToolHandler {
         NOTE: Photos access is a LIMITED SELECTION, so only the assets in that selection are visible, and Photos does not allow user albums to be changed. Call photos_status for how to widen it.
         """
 
+    static let hiddenPhotosNote = "Hidden photos are left out: PhotoKit excludes them from every fetch this server makes, and nothing here says whether there are any."
+
+    static let emptyPageNote = "The changes read for this page hold nothing to list. Each change read counts as at least one towards limit."
+
+    static let deletedPhotosNote = "Deleted photos are left out too: only what a fetch returns now is listed."
+
+    static let notVisibleNote = "notVisible means that no fetch returns the object. It may be hidden, deleted, outside a limited selection or from another library; this server does not tell which."
+
     private func run(_ call: ToolCall) async throws -> ToolReply {
         guard ToolCatalog.all().contains(where: { $0.name == call.name }) else {
             throw ToolError.unknownTool(call.name)
@@ -132,7 +140,7 @@ public struct PhotoTools: ToolHandler {
 
     func status() -> String {
         let authorization = library.reading.authorization()
-        var lines = [ToolError.authorizationMessage(authorization)]
+        var lines = [ToolError.authorizationMessage(authorization), Self.hiddenPhotosNote]
         if let reason = library.reading.unavailabilityReason() {
             lines.append("The library is unavailable: \(reason.domain) error \(reason.code)\(reason.name.map { " (\($0))" } ?? "").")
         }
@@ -178,7 +186,8 @@ public struct PhotoTools: ToolHandler {
     }
 
     func pagedReply<Row: Sendable>(
-        _ page: PhotoPage<Row>, offset: Int, things: String, notices: [String], render: ([Row]) -> String,
+        _ page: PhotoPage<Row>, offset: Int, things: String, notices: [String], note: String? = nil,
+        render: ([Row]) -> String,
         object: (Row) -> TouchedObject
     ) -> ToolReply {
         let fitted = fit(page.rows.count) { size in
@@ -187,7 +196,7 @@ public struct PhotoTools: ToolHandler {
                 page.rows.isEmpty && offset == 0
                 ? "No \(things) matched these arguments in the library this process can see."
                 : Notice.page(offset: offset, count: shown.count, total: page.total, things: things)
-            return ToolStandard.withNotices(notices + [position].compactMap { $0 }, render(shown))
+            return ToolStandard.withNotices(notices + [position, note].compactMap { $0 }, render(shown))
         }
         return ToolReply(fitted.text, objects: page.rows.prefix(fitted.size).map(object))
     }

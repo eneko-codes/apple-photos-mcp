@@ -172,7 +172,7 @@ enum PhotoMapping {
             contentType: asset.contentType.identifier, pixelWidth: asset.pixelWidth,
             pixelHeight: asset.pixelHeight, creationDate: asset.creationDate,
             modificationDate: asset.modificationDate, addedDate: asset.addedDate,
-            location: location(asset.location), duration: asset.duration, isHidden: asset.isHidden,
+            location: location(asset.location), duration: asset.duration,
             isFavorite: asset.isFavorite, rating: asset.rating.rawValue,
             burstIdentifier: asset.burstIdentifier,
             burstSelectionTypes: names(of: asset.burstSelectionTypes, in: burstSelectionTypes),
@@ -204,7 +204,7 @@ enum PhotoMapping {
         var titles = [collection.localizedTitle ?? ""]
         var current = collection
         for _ in 0..<Configuration.pathDepth {
-            guard let parent = PHCollectionList.fetchCollectionListsContaining(current, options: nil).firstObject,
+            guard let parent = LibraryFetch.folder(containing: current),
                 parent.collectionListSubtype != .rootFolder
             else { break }
             titles.insert(parent.localizedTitle ?? "", at: 0)
@@ -228,9 +228,6 @@ enum PhotoMapping {
             record.assetCollectionSubtype = name(
                 of: album.assetCollectionSubtype, in: assetCollectionSubtypes,
                 unknown: "unknown(\(album.assetCollectionSubtype.rawValue))")
-            record.estimatedAssetCount =
-                album.estimatedAssetCount == NSNotFound || album.assetCollectionSubtype == .smartAlbumAllHidden
-                ? nil : album.estimatedAssetCount
         } else if let list = collection as? PHCollectionList {
             record.kind = CollectionRecord.collectionListKind
             record.collectionListType = collectionListTypeName(list.collectionListType)
@@ -294,7 +291,6 @@ enum PhotoMapping {
         case .pixelWidth: String(asset.pixelWidth)
         case .pixelHeight: String(asset.pixelHeight)
         case .isFavorite: String(asset.isFavorite)
-        case .isHidden: String(asset.isHidden)
         case .burstIdentifier: asset.burstIdentifier ?? ""
         }
     }
@@ -303,7 +299,6 @@ enum PhotoMapping {
         switch key {
         case .localIdentifier: collection.localIdentifier
         case .localizedTitle: collection.localizedTitle ?? ""
-        case .estimatedAssetCount: String(collection.estimatedAssetCount)
         }
     }
 }

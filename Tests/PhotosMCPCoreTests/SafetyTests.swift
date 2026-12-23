@@ -1,5 +1,4 @@
 import Foundation
-import Photos
 import Testing
 
 @testable import PhotosMCPCore
@@ -82,75 +81,6 @@ struct AccessOrderTests {
     }
 }
 
-@Suite("Hidden assets stay hidden on every route")
-struct HiddenRouteTests {
-
-    private func library() -> FakePhotoLibrary {
-        let fake = FakePhotoLibrary(assets: [Fixtures.asset("A"), Fixtures.asset("H", hidden: true)])
-        fake.state.withLock {
-            $0.resources[Fixtures.identifier("H")] = [ResourceRecord(type: "photo", filename: "h.heic", contentType: "public.heic")]
-            $0.albums = [Fixtures.album("AL", title: "Trip")]
-            $0.membership[Fixtures.identifier("AL")] = [Fixtures.identifier("A"), Fixtures.identifier("H")]
-        }
-        return fake
-    }
-
-    private let hidden: Value = .string(Fixtures.identifier("H"))
-
-    @Test("Album contents omit a hidden member")
-    func albumContents() async {
-        let fake = library()
-        let plain = await call(ToolCatalog.listName, ["assetCollection": .string(Fixtures.identifier("AL"))], fake: fake)
-        #expect(plain.text.contains(Fixtures.identifier("A")) && !plain.text.contains(Fixtures.identifier("H")))
-        let included = await call(
-            ToolCatalog.listName, ["assetCollection": .string(Fixtures.identifier("AL")), "includeHiddenAssets": true], fake: fake)
-        #expect(included.text.contains(Fixtures.identifier("H")))
-    }
-
-    @Test("Export, update, revert, delete and album edits refuse a hidden identifier without the flag")
-    func writesAndExport() async throws {
-        let workspace = try Workspace()
-        defer { workspace.remove() }
-        let fake = library()
-        let export = await call(ToolCatalog.exportResourceName, ["localIdentifier": hidden], fake: fake, workspace: workspace)
-        #expect(export.isError)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: workspace.downloads.path).isEmpty)
-        let update = await call(ToolCatalog.updateAssetName, ["localIdentifiers": [hidden], "isFavorite": true], fake: fake)
-        #expect(update.isError)
-        let deleted = await call(ToolCatalog.deleteAssetsName, ["localIdentifiers": [hidden], "expected_names": ["x"], "confirm": true], fake: fake)
-        #expect(deleted.isError && fake.state.withLock { $0.deleted }.isEmpty)
-        let image = await call(ToolCatalog.getImageName, ["localIdentifier": hidden], fake: fake)
-        #expect(image.isError)
-        let withFlag = await call(
-            ToolCatalog.exportResourceName, ["localIdentifier": hidden, "includeHiddenAssets": true], fake: fake, workspace: workspace)
-        #expect(!withFlag.isError)
-    }
-
-    @Test("The change history receives the flag, false unless asked")
-    func changes() async {
-        let fake = library()
-        _ = await call(ToolCatalog.listChangesName, ["changeToken": "token-now"], fake: fake)
-        _ = await call(ToolCatalog.listChangesName, ["changeToken": "token-now", "includeHiddenAssets": true], fake: fake)
-        #expect(fake.state.withLock { $0.changesHiddenFlag } == [false, true])
-    }
-
-    @Test("The fetch options of the real reader exclude hidden assets by predicate and not only by the option")
-    func fetchOptions() {
-        var query = AssetQuery()
-        let plain = SystemPhotosReader.options(for: query)
-        #expect(plain.includeHiddenAssets == false)
-        #expect(plain.predicate?.predicateFormat.contains("isHidden == 0") == true)
-        query.includeHiddenAssets = true
-        let included = SystemPhotosReader.options(for: query)
-        #expect(included.includeHiddenAssets == true)
-        #expect(included.predicate == nil)
-        query.includeHiddenAssets = false
-        query.terms = [Term(key: AssetKey.isFavorite, predicateOperator: .equal, operand: .flag(true))]
-        let narrowed = SystemPhotosReader.options(for: query).predicate?.predicateFormat ?? ""
-        #expect(narrowed.contains("isFavorite") && narrowed.contains("isHidden"))
-    }
-}
-
 @Suite("Album and folder changes are read back")
 struct ReadBackTests {
 
@@ -167,10 +97,10 @@ struct ReadBackTests {
     private func ids(_ numbers: [Int]) -> Value { .array(numbers.map { .string(Fixtures.identifier("A\($0)")) }) }
     private let album: Value = .string(Fixtures.identifier("AL"))
 
-    @Test("What each album operation should leave is computed by position")
+    @Test("What each folder operation should leave is computed by position")
     func expectedOrder() {
-        func edit(_ configure: (inout CollectionEdit) -> Void) -> CollectionEdit {
-            var edit = CollectionEdit()
+        func edit(_ configure: (inout FolderEdit) -> Void) -> FolderEdit {
+            var edit = FolderEdit()
             configure(&edit)
             return edit
         }
@@ -186,13 +116,7 @@ struct ReadBackTests {
 
     @Test("An album edit that Photos accepted and did not apply is reported, for every operation")
     func albumNotApplied() async {
-        let operations: [[String: Value]] = [
-            ["addAssets": ids([3])], ["removeAssets": ids([0])],
-            ["insertAssets": ["identifiers": ids([3]), "indexes": [0]]],
-            ["replaceAssets": ["identifiers": ids([3]), "indexes": [0]]],
-            ["moveAssets": ["fromIndexes": [0], "toIndex": 2]],
-        ]
-        for operation in operations {
+        for operation in [["addAssets": ids([3])], ["removeAssets": ids([0])]] {
             let applied = library()
             let done = await call(ToolCatalog.updateAlbumName, ["localIdentifier": album].merging(operation) { $1 }, fake: applied)
             #expect(!done.isError, "\(operation.keys): \(done.text)")
@@ -208,9 +132,9 @@ struct ReadBackTests {
         let ignored = library()
         ignored.state.withLock { $0.ignoreMembership = true }
         let album = await call(ToolCatalog.createAlbumName, ["title": "New", "addAssets": ids([0])], fake: ignored)
-        #expect(album.isError && album.text.contains("is not in the album"))
+        #expect(album.isError && album.text.contains("is not listed in the album"))
         let folder = await call(ToolCatalog.createFolderName, ["title": "New", "addChildCollections": [.string(Fixtures.identifier("AL"))]], fake: ignored)
-        #expect(folder.isError && folder.text.contains("is not in the folder"))
+        #expect(folder.isError && folder.text.contains("is not listed in the folder"))
         let fine = library()
         let made = await call(ToolCatalog.createAlbumName, ["title": "New", "addAssets": ids([0, 1])], fake: fine)
         #expect(!made.isError)
@@ -227,6 +151,29 @@ struct ReadBackTests {
         fake.state.withLock { $0.ignoreMembership = true }
         let ignored = await call(ToolCatalog.updateFolderName, ["localIdentifier": .string(Fixtures.identifier("FO")), "addChildCollections": [.string(Fixtures.identifier("AL2"))]], fake: fake)
         #expect(ignored.isError && ignored.text.contains("reading the library back"))
+        fake.state.withLock { $0.children[""] = ["a", "b"] }
+        let unmoved = await call(ToolCatalog.updateFolderName, ["moveChildCollections": ["fromIndexes": [0], "toIndex": 1]], fake: fake)
+        #expect(unmoved.isError && unmoved.text.contains("not in the expected order"))
+    }
+
+    @Test("An album is read back by its members, because Photos may keep it in an order of its own")
+    func albumOrder() throws {
+        var edit = AlbumEdit()
+        edit.add = ["c"]
+        try CollectionVerification.check(edit, before: ["a", "b"], after: ["c", "b", "a"])
+        #expect(throws: ToolError.self) { try CollectionVerification.check(edit, before: ["a", "b"], after: ["c", "a"]) }
+        #expect(throws: ToolError.self) { try CollectionVerification.check(edit, before: ["a", "b"], after: ["a", "b"]) }
+    }
+
+    @Test("An album edit is accepted when the other frames of a burst come or go with the photo it names")
+    func albumBurst() throws {
+        var add = AlbumEdit()
+        add.add = ["main"]
+        try CollectionVerification.check(add, before: ["a"], after: ["a", "main", "frame"])
+        var remove = AlbumEdit()
+        remove.remove = ["main"]
+        try CollectionVerification.check(remove, before: ["a", "main", "frame"], after: ["a"])
+        #expect(throws: ToolError.self) { try CollectionVerification.check(remove, before: ["a", "main"], after: ["a", "main"]) }
     }
 
     @Test("A delete that did not take effect is reported")

@@ -5,8 +5,8 @@ public struct SystemPhotosDeleter: PhotosDeleting {
 
     public init() {}
 
-    public func deleteAssets(_ identifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord] {
-        let assets = try SystemPhotosReader.requireAssets(identifiers, includeHiddenAssets: includeHiddenAssets)
+    public func deleteAssets(_ identifiers: [String]) async throws -> [AssetRecord] {
+        let assets = try LibraryFetch.requireAssets(identifiers)
         try ChangeBlock.requireAllowed(assets, .delete, name: "delete")
         let records = assets.map(PhotoMapping.record)
         try await ChangeBlock.perform { PHAssetChangeRequest.deleteAssets(assets as NSArray) }
@@ -14,7 +14,7 @@ public struct SystemPhotosDeleter: PhotosDeleting {
     }
 
     public func deleteAlbum(_ identifier: String) async throws -> CollectionRecord {
-        let album = try SystemPhotosReader.requireAssetCollection(identifier)
+        let album = try LibraryFetch.requireAlbum(identifier)
         try ChangeBlock.requireAllowed(album, .delete, name: "delete")
         let record = PhotoMapping.record(album)
         try await ChangeBlock.perform { PHAssetCollectionChangeRequest.deleteAssetCollections([album] as NSArray) }
@@ -22,9 +22,7 @@ public struct SystemPhotosDeleter: PhotosDeleting {
     }
 
     private static func descendants(of list: PHCollectionList, into rows: inout [CollectionRecord], identifiers: inout [String], total: inout Int) {
-        let children = PHCollection.fetchCollections(in: list, options: nil)
-        for index in 0..<children.count {
-            let child = children.object(at: index)
+        for child in LibraryFetch.objects(in: LibraryFetch.children(of: list)) {
             total += 1
             identifiers.append(child.localIdentifier)
             if rows.count < Configuration.descendantRows { rows.append(PhotoMapping.record(child)) }
@@ -33,7 +31,7 @@ public struct SystemPhotosDeleter: PhotosDeleting {
     }
 
     public func deleteFolder(_ identifier: String) async throws -> FolderDeletion {
-        let list = try SystemPhotosReader.requireCollectionList(identifier)
+        let list = try LibraryFetch.requireFolder(identifier)
         try ChangeBlock.requireAllowed(list, .delete, name: "delete")
         var rows: [CollectionRecord] = []
         var total = 0

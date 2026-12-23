@@ -45,7 +45,6 @@ public struct AssetRecord: Sendable, Equatable {
     public var addedDate: Date?
     public var location: LocationRecord?
     public var duration: Double
-    public var isHidden: Bool
     public var isFavorite: Bool
     public var rating: Int
     public var burstIdentifier: String?
@@ -65,7 +64,7 @@ public struct AssetRecord: Sendable, Equatable {
         playbackStyle: String = "image", playbackVariation: String = "none",
         contentType: String? = nil, pixelWidth: Int = 0, pixelHeight: Int = 0,
         creationDate: Date? = nil, modificationDate: Date? = nil, addedDate: Date? = nil,
-        location: LocationRecord? = nil, duration: Double = 0, isHidden: Bool = false,
+        location: LocationRecord? = nil, duration: Double = 0,
         isFavorite: Bool = false, rating: Int = 0, burstIdentifier: String? = nil,
         burstSelectionTypes: [String] = [], representsBurst: Bool = false,
         sourceType: [String] = ["userLibrary"], hasAdjustments: Bool = false,
@@ -88,7 +87,6 @@ public struct AssetRecord: Sendable, Equatable {
         self.addedDate = addedDate
         self.location = location
         self.duration = duration
-        self.isHidden = isHidden
         self.isFavorite = isFavorite
         self.rating = rating
         self.burstIdentifier = burstIdentifier
@@ -133,7 +131,6 @@ public struct CollectionRecord: Sendable, Equatable {
     public var assetCollectionSubtype: String?
     public var collectionListType: String?
     public var collectionListSubtype: String?
-    public var estimatedAssetCount: Int?
     public var canContainAssets: Bool
     public var canContainCollections: Bool
     public var modificationDate: Date?
@@ -146,7 +143,7 @@ public struct CollectionRecord: Sendable, Equatable {
         localIdentifier: String, kind: String = CollectionRecord.assetCollectionKind,
         localizedTitle: String?, assetCollectionType: String? = nil,
         assetCollectionSubtype: String? = nil, collectionListType: String? = nil,
-        collectionListSubtype: String? = nil, estimatedAssetCount: Int? = nil,
+        collectionListSubtype: String? = nil,
         canContainAssets: Bool = false, canContainCollections: Bool = false,
         modificationDate: Date? = nil, allowedEditOperations: [String: Bool] = [:], path: String? = nil
     ) {
@@ -158,7 +155,6 @@ public struct CollectionRecord: Sendable, Equatable {
         self.assetCollectionSubtype = assetCollectionSubtype
         self.collectionListType = collectionListType
         self.collectionListSubtype = collectionListSubtype
-        self.estimatedAssetCount = estimatedAssetCount
         self.canContainAssets = canContainAssets
         self.canContainCollections = canContainCollections
         self.modificationDate = modificationDate
@@ -202,7 +198,6 @@ public struct AssetEdits: Sendable, Equatable {
     public var creationDate: Date?
     public var location: LocationEdit?
     public var isFavorite: Bool?
-    public var isHidden: Bool?
     public var rating: Int?
     public var caption: String?
     public var addKeywords: [String] = []
@@ -230,7 +225,15 @@ public struct ResourceInput: Sendable, Equatable {
     }
 }
 
-public struct CollectionEdit: Sendable, Equatable {
+public struct AlbumEdit: Sendable, Equatable {
+    public var title: String?
+    public var add: [String] = []
+    public var remove: [String] = []
+
+    public init() {}
+}
+
+public struct FolderEdit: Sendable, Equatable {
     public struct Insertion: Sendable, Equatable {
         public var identifiers: [String]
         public var indexes: [Int]
@@ -259,17 +262,10 @@ public struct CollectionEdit: Sendable, Equatable {
     public var move: Move?
 
     public init() {}
-
-    public var isEmpty: Bool { self == CollectionEdit() }
-
-    public var changesContent: Bool {
-        !add.isEmpty || insert != nil || !remove.isEmpty || replace != nil || move != nil
-    }
 }
 
 public struct ImageRequest: Sendable, Equatable {
     public var localIdentifier: String
-    public var includeHiddenAssets: Bool
     public var width: Int
     public var height: Int
     public var contentMode: String
@@ -278,12 +274,11 @@ public struct ImageRequest: Sendable, Equatable {
     public var isNetworkAccessAllowed: Bool
 
     public init(
-        localIdentifier: String, includeHiddenAssets: Bool, width: Int, height: Int,
+        localIdentifier: String, width: Int, height: Int,
         contentMode: String, version: String, normalizedCropRect: CropRect?,
         isNetworkAccessAllowed: Bool
     ) {
         self.localIdentifier = localIdentifier
-        self.includeHiddenAssets = includeHiddenAssets
         self.width = width
         self.height = height
         self.contentMode = contentMode
@@ -330,7 +325,6 @@ public struct ImageResult: Sendable, Equatable {
 
 public struct ContentEdit: Sendable, Equatable {
     public var localIdentifier: String
-    public var includeHiddenAssets: Bool
     public var renderedFile: String
     public var formatIdentifier: String
     public var formatVersion: String
@@ -338,11 +332,10 @@ public struct ContentEdit: Sendable, Equatable {
     public var isNetworkAccessAllowed: Bool
 
     public init(
-        localIdentifier: String, includeHiddenAssets: Bool, renderedFile: String,
+        localIdentifier: String, renderedFile: String,
         formatIdentifier: String, formatVersion: String, data: Data, isNetworkAccessAllowed: Bool
     ) {
         self.localIdentifier = localIdentifier
-        self.includeHiddenAssets = includeHiddenAssets
         self.renderedFile = renderedFile
         self.formatIdentifier = formatIdentifier
         self.formatVersion = formatVersion
@@ -351,7 +344,7 @@ public struct ContentEdit: Sendable, Equatable {
     }
 }
 
-public struct FailureRecord: Sendable, Equatable {
+public struct FailureRecord: Error, Sendable, Equatable {
     public var domain: String
     public var code: Int
     public var name: String?
@@ -363,68 +356,15 @@ public struct FailureRecord: Sendable, Equatable {
     }
 }
 
-public struct IdentifierMapping: Sendable, Equatable {
-    public var requested: String
-    public var localIdentifier: String?
-    public var cloudIdentifier: String?
-    public var matchingLocalIdentifiers: [String]
-    public var failure: FailureRecord?
+public enum LibraryObject: Sendable, Equatable {
+    case asset(AssetRecord)
+    case collection(CollectionRecord)
 
-    public init(
-        requested: String, localIdentifier: String? = nil, cloudIdentifier: String? = nil,
-        matchingLocalIdentifiers: [String] = [], failure: FailureRecord? = nil
-    ) {
-        self.requested = requested
-        self.localIdentifier = localIdentifier
-        self.cloudIdentifier = cloudIdentifier
-        self.matchingLocalIdentifiers = matchingLocalIdentifiers
-        self.failure = failure
-    }
-}
-
-public struct ChangeRecord: Sendable, Equatable {
-    public var changeToken: String
-    public var objectType: String
-    public var inserted: [String]
-    public var updated: [String]
-    public var deleted: [String]
-    public var insertedTotal: Int
-    public var updatedTotal: Int
-    public var deletedTotal: Int
-
-    public init(
-        changeToken: String, objectType: String, inserted: [String], updated: [String],
-        deleted: [String], insertedTotal: Int? = nil, updatedTotal: Int? = nil,
-        deletedTotal: Int? = nil
-    ) {
-        self.changeToken = changeToken
-        self.objectType = objectType
-        self.inserted = inserted
-        self.updated = updated
-        self.deleted = deleted
-        self.insertedTotal = insertedTotal ?? inserted.count
-        self.updatedTotal = updatedTotal ?? updated.count
-        self.deletedTotal = deletedTotal ?? deleted.count
-    }
-
-    public var isCut: Bool {
-        insertedTotal > inserted.count || updatedTotal > updated.count || deletedTotal > deleted.count
-    }
-}
-
-public struct ChangeBatch: Sendable, Equatable {
-    public var changes: [ChangeRecord]
-    public var moreChangesExist: Bool
-    public var continueFrom: String?
-    public var currentChangeToken: String
-
-    public init(
-        changes: [ChangeRecord], moreChangesExist: Bool, continueFrom: String?, currentChangeToken: String
-    ) {
-        self.changes = changes
-        self.moreChangesExist = moreChangesExist
-        self.continueFrom = continueFrom
-        self.currentChangeToken = currentChangeToken
+    public var localIdentifier: String {
+        switch self {
+        case .asset(let record): record.localIdentifier
+        case .collection(let record): record.localIdentifier
+        }
     }
 }
 

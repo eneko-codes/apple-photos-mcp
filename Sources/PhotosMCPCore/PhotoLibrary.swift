@@ -12,17 +12,13 @@ public protocol PhotosReading: Sendable {
     ) async throws -> TextSearchResult
     func albumMembers(_ localIdentifier: String) async throws -> [String]
     func folderChildren(_ localIdentifier: String?) async throws -> [String]
-    func assetRecords(_ localIdentifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord]
-    func collectionRecords(_ localIdentifiers: [String]) async throws -> [CollectionRecord]
-    func existingAssets(_ localIdentifiers: [String]) async -> Set<String>
+    func assetRecords(_ localIdentifiers: [String]) async throws -> [AssetRecord]
     func existingCollections(_ localIdentifiers: [String]) async -> Set<String>
-    func detail(of localIdentifier: String, includeHiddenAssets: Bool, albumLimit: Int, albumOffset: Int)
-        async throws -> AssetDetail
+    func detail(of localIdentifier: String, albumLimit: Int, albumOffset: Int) async throws -> AssetDetail
     func image(_ request: ImageRequest) async throws -> ImageResult
-    func resources(of localIdentifier: String, includeHiddenAssets: Bool) async throws -> [ResourceRecord]
+    func resources(of localIdentifier: String) async throws -> [ResourceRecord]
     func exportResource(
-        of localIdentifier: String, includeHiddenAssets: Bool, type: String, to destination: URL,
-        isNetworkAccessAllowed: Bool
+        of localIdentifier: String, type: String, to destination: URL, isNetworkAccessAllowed: Bool
     ) async throws -> ExportedResource
 
     func albums(_ query: AlbumQuery, limit: Int, offset: Int) async throws -> PhotoPage<CollectionRecord>
@@ -35,31 +31,25 @@ public protocol PhotosReading: Sendable {
     func identifierMappings(forCloudIdentifiers: [String], syncedOnly: Bool) async throws -> [IdentifierMapping]
 
     func currentChangeToken() async throws -> String
-    func changes(since token: String, objectType: String, identifierLimit: Int, includeHiddenAssets: Bool)
-        async throws -> ChangeBatch
+    func changes(since token: String, objectType: String, identifierLimit: Int) async throws -> ChangeBatch
 }
 
 public protocol PhotosEditing: Sendable {
     func createAsset(
         resources: [ResourceInput], originalResourceChoice: String?, edits: AssetEdits
     ) async throws -> AssetRecord
-    func updateAssets(_ localIdentifiers: [String], includeHiddenAssets: Bool, edits: AssetEdits)
-        async throws -> [AssetRecord]
+    func updateAssets(_ localIdentifiers: [String], edits: AssetEdits) async throws -> [AssetRecord]
     func editAsset(_ edit: ContentEdit) async throws -> AssetRecord
-    func revertAsset(
-        _ localIdentifier: String, includeHiddenAssets: Bool, originalResourceChoice: String?
-    ) async throws -> AssetRecord
+    func revertAsset(_ localIdentifier: String, originalResourceChoice: String?) async throws -> AssetRecord
 
-    func createAlbum(title: String, assetIdentifiers: [String], includeHiddenAssets: Bool) async throws
-        -> CollectionRecord
-    func updateAlbum(_ localIdentifier: String, edit: CollectionEdit, includeHiddenAssets: Bool)
-        async throws -> CollectionRecord
+    func createAlbum(title: String, assetIdentifiers: [String]) async throws -> CollectionRecord
+    func updateAlbum(_ localIdentifier: String, edit: AlbumEdit) async throws -> CollectionRecord
     func createFolder(title: String, childIdentifiers: [String]) async throws -> CollectionRecord
-    func updateFolder(_ localIdentifier: String?, edit: CollectionEdit) async throws -> CollectionRecord
+    func updateFolder(_ localIdentifier: String?, edit: FolderEdit) async throws -> CollectionRecord
 }
 
 public protocol PhotosDeleting: Sendable {
-    func deleteAssets(_ localIdentifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord]
+    func deleteAssets(_ localIdentifiers: [String]) async throws -> [AssetRecord]
     func deleteAlbum(_ localIdentifier: String) async throws -> CollectionRecord
     func deleteFolder(_ localIdentifier: String) async throws -> FolderDeletion
 }
@@ -125,42 +115,35 @@ struct GatedReading: PhotosReading {
         try await gate.ensure()
         return try await base.folderChildren(localIdentifier)
     }
-    func assetRecords(_ localIdentifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord] {
+    func assetRecords(_ localIdentifiers: [String]) async throws -> [AssetRecord] {
         try await gate.ensure()
-        return try await base.assetRecords(localIdentifiers, includeHiddenAssets: includeHiddenAssets)
-    }
-    func collectionRecords(_ localIdentifiers: [String]) async throws -> [CollectionRecord] {
-        try await gate.ensure()
-        return try await base.collectionRecords(localIdentifiers)
-    }
-    func existingAssets(_ localIdentifiers: [String]) async -> Set<String> {
-        await base.existingAssets(localIdentifiers)
+        return try await base.assetRecords(localIdentifiers)
     }
     func existingCollections(_ localIdentifiers: [String]) async -> Set<String> {
         await base.existingCollections(localIdentifiers)
     }
-    func detail(of localIdentifier: String, includeHiddenAssets: Bool, albumLimit: Int, albumOffset: Int)
+    func detail(of localIdentifier: String, albumLimit: Int, albumOffset: Int)
         async throws -> AssetDetail
     {
         try await gate.ensure()
         return try await base.detail(
-            of: localIdentifier, includeHiddenAssets: includeHiddenAssets, albumLimit: albumLimit, albumOffset: albumOffset)
+            of: localIdentifier, albumLimit: albumLimit, albumOffset: albumOffset)
     }
     func image(_ request: ImageRequest) async throws -> ImageResult {
         try await gate.ensure()
         return try await base.image(request)
     }
-    func resources(of localIdentifier: String, includeHiddenAssets: Bool) async throws -> [ResourceRecord] {
+    func resources(of localIdentifier: String) async throws -> [ResourceRecord] {
         try await gate.ensure()
-        return try await base.resources(of: localIdentifier, includeHiddenAssets: includeHiddenAssets)
+        return try await base.resources(of: localIdentifier)
     }
     func exportResource(
-        of localIdentifier: String, includeHiddenAssets: Bool, type: String, to destination: URL,
+        of localIdentifier: String, type: String, to destination: URL,
         isNetworkAccessAllowed: Bool
     ) async throws -> ExportedResource {
         try await gate.ensure()
         return try await base.exportResource(
-            of: localIdentifier, includeHiddenAssets: includeHiddenAssets, type: type, to: destination,
+            of: localIdentifier, type: type, to: destination,
             isNetworkAccessAllowed: isNetworkAccessAllowed)
     }
     func albums(_ query: AlbumQuery, limit: Int, offset: Int) async throws -> PhotoPage<CollectionRecord> {
@@ -191,12 +174,12 @@ struct GatedReading: PhotosReading {
         try await gate.ensure()
         return try await base.currentChangeToken()
     }
-    func changes(since token: String, objectType: String, identifierLimit: Int, includeHiddenAssets: Bool)
+    func changes(since token: String, objectType: String, identifierLimit: Int)
         async throws -> ChangeBatch
     {
         try await gate.ensure()
         return try await base.changes(
-            since: token, objectType: objectType, identifierLimit: identifierLimit, includeHiddenAssets: includeHiddenAssets)
+            since: token, objectType: objectType, identifierLimit: identifierLimit)
     }
 }
 
@@ -210,40 +193,40 @@ struct GatedEditing: PhotosEditing {
         try await gate.ensure()
         return try await base.createAsset(resources: resources, originalResourceChoice: originalResourceChoice, edits: edits)
     }
-    func updateAssets(_ localIdentifiers: [String], includeHiddenAssets: Bool, edits: AssetEdits) async throws
+    func updateAssets(_ localIdentifiers: [String], edits: AssetEdits) async throws
         -> [AssetRecord]
     {
         try await gate.ensure()
-        return try await base.updateAssets(localIdentifiers, includeHiddenAssets: includeHiddenAssets, edits: edits)
+        return try await base.updateAssets(localIdentifiers, edits: edits)
     }
     func editAsset(_ edit: ContentEdit) async throws -> AssetRecord {
         try await gate.ensure()
         return try await base.editAsset(edit)
     }
-    func revertAsset(_ localIdentifier: String, includeHiddenAssets: Bool, originalResourceChoice: String?)
+    func revertAsset(_ localIdentifier: String, originalResourceChoice: String?)
         async throws -> AssetRecord
     {
         try await gate.ensure()
         return try await base.revertAsset(
-            localIdentifier, includeHiddenAssets: includeHiddenAssets, originalResourceChoice: originalResourceChoice)
+            localIdentifier, originalResourceChoice: originalResourceChoice)
     }
-    func createAlbum(title: String, assetIdentifiers: [String], includeHiddenAssets: Bool) async throws
+    func createAlbum(title: String, assetIdentifiers: [String]) async throws
         -> CollectionRecord
     {
         try await gate.ensure()
-        return try await base.createAlbum(title: title, assetIdentifiers: assetIdentifiers, includeHiddenAssets: includeHiddenAssets)
+        return try await base.createAlbum(title: title, assetIdentifiers: assetIdentifiers)
     }
-    func updateAlbum(_ localIdentifier: String, edit: CollectionEdit, includeHiddenAssets: Bool) async throws
+    func updateAlbum(_ localIdentifier: String, edit: AlbumEdit) async throws
         -> CollectionRecord
     {
         try await gate.ensure()
-        return try await base.updateAlbum(localIdentifier, edit: edit, includeHiddenAssets: includeHiddenAssets)
+        return try await base.updateAlbum(localIdentifier, edit: edit)
     }
     func createFolder(title: String, childIdentifiers: [String]) async throws -> CollectionRecord {
         try await gate.ensure()
         return try await base.createFolder(title: title, childIdentifiers: childIdentifiers)
     }
-    func updateFolder(_ localIdentifier: String?, edit: CollectionEdit) async throws -> CollectionRecord {
+    func updateFolder(_ localIdentifier: String?, edit: FolderEdit) async throws -> CollectionRecord {
         try await gate.ensure()
         return try await base.updateFolder(localIdentifier, edit: edit)
     }
@@ -253,9 +236,9 @@ struct GatedDeleting: PhotosDeleting {
     let base: any PhotosDeleting
     let gate: AccessGate
 
-    func deleteAssets(_ localIdentifiers: [String], includeHiddenAssets: Bool) async throws -> [AssetRecord] {
+    func deleteAssets(_ localIdentifiers: [String]) async throws -> [AssetRecord] {
         try await gate.ensure()
-        return try await base.deleteAssets(localIdentifiers, includeHiddenAssets: includeHiddenAssets)
+        return try await base.deleteAssets(localIdentifiers)
     }
     func deleteAlbum(_ localIdentifier: String) async throws -> CollectionRecord {
         try await gate.ensure()

@@ -69,22 +69,6 @@ struct PhotoToolsTests {
         #expect(result.text.hasPrefix("NOTE: Photos access is a LIMITED SELECTION"))
     }
 
-    @Test("A hidden asset is listed only with includeHiddenAssets, and named by identifier only with it too")
-    func hiddenAssets() async {
-        let fake = FakePhotoLibrary(assets: [Fixtures.asset("A"), Fixtures.asset("H", hidden: true)])
-        let plain = await call(ToolCatalog.listName, fake: fake)
-        #expect(plain.text.contains(Fixtures.identifier("A")) && !plain.text.contains(Fixtures.identifier("H")))
-        let included = await call(ToolCatalog.listName, ["includeHiddenAssets": true], fake: fake)
-        #expect(included.text.contains(Fixtures.identifier("H")))
-        let byIdentifier = await call(ToolCatalog.getName, ["localIdentifier": .string(Fixtures.identifier("H"))], fake: fake)
-        #expect(byIdentifier.isError && byIdentifier.text.contains("includeHiddenAssets=true"))
-        let image = await call(ToolCatalog.getImageName, ["localIdentifier": .string(Fixtures.identifier("H"))], fake: fake)
-        #expect(image.isError)
-        let shown = await call(
-            ToolCatalog.getName, ["localIdentifier": .string(Fixtures.identifier("H")), "includeHiddenAssets": true], fake: fake)
-        #expect(!shown.isError)
-    }
-
     @Test("Typed predicate terms filter, and a term that does not fit its key is refused")
     func predicates() async {
         let fake = FakePhotoLibrary(assets: [
@@ -313,8 +297,7 @@ struct PhotoToolsTests {
         let nothing = await call(ToolCatalog.updateAlbumName, ["localIdentifier": identifier], fake: fake)
         #expect(nothing.isError)
         let badMove = await call(
-            ToolCatalog.updateAlbumName,
-            ["localIdentifier": identifier, "moveAssets": ["fromIndexes": [0, 0], "toIndex": 1]], fake: fake)
+            ToolCatalog.updateFolderName, ["moveChildCollections": ["fromIndexes": [0, 0], "toIndex": 1]], fake: fake)
         #expect(badMove.isError)
         let created = await call(ToolCatalog.createFolderName, ["title": "Years", "addChildCollections": [identifier]], fake: fake)
         #expect(!created.isError && created.text.contains("PHCollectionList"))
@@ -356,8 +339,8 @@ struct PhotoToolsTests {
         #expect(neither.isError)
         let both = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": ["a"], "cloudIdentifiers": ["b"]], fake: fake)
         #expect(both.isError)
-        let local = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": ["a"]], fake: fake)
-        #expect(local.text.contains("cloud-a"))
+        let local = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": [.string(Fixtures.identifier("A0"))]], fake: fake)
+        #expect(local.text.contains("cloud-\(Fixtures.identifier("A0"))"))
         let synced = await call(ToolCatalog.mapIdentifiersName, ["localIdentifiers": ["a"], "syncedOnly": true], fake: fake)
         #expect(synced.isError)
     }
@@ -365,10 +348,11 @@ struct PhotoToolsTests {
     @Test("Change history: no token returns the current one, a token returns changes and says what was cut")
     func changes() async {
         let fake = library()
+        fake.state.withLock { $0.changes = [FakeChange(inserted: Set((0..<3).map { Fixtures.identifier("A\($0)") }))] }
         let current = await call(ToolCatalog.listChangesName, [:], fake: fake)
         #expect(current.text.contains("\"currentChangeToken\":\"token-now\"") && current.text.contains("current change token"))
-        let since = await call(ToolCatalog.listChangesName, ["changeToken": "token-now"], fake: fake)
-        #expect(since.text.contains("More changes exist") && since.text.contains("are cut"))
+        let since = await call(ToolCatalog.listChangesName, ["changeToken": "token-now", "limit": 2], fake: fake)
+        #expect(since.text.contains("are cut") && since.text.contains("\"insertedTotal\":3"))
     }
 
     @Test("An edit needs its rendered file inside Downloads, valid base64 data, the asset's name and confirm")
