@@ -23,7 +23,7 @@ Check here before proposing a tool.
 - `PHLivePhoto`, player items, `AVAsset`, transient collections, `PHCachingImageManager`: in-memory objects or no result. `requestExportSession` is AVFoundation work.
 - `PHLivePhotoEditingContext`, `PHProject` changes, `exportedAssetID`: they need app code or an app extension.
 - `PHAssetResourceCreationOptions.shouldMoveFile`: it removes the source file, so a create switch would also delete.
-- `timeZone` of `PHAssetChangeRequest` and `PHAssetExtendedMetadata`, and `PHAssetEditOperation.setLivePhotoVideoPlaybackEnabled`: macOS 27.3 SDK only; CI builds with Xcode 27.2. `SourceLayoutTests` fails if they appear.
+- `timeZone` of `PHAssetChangeRequest` and `PHAssetExtendedMetadata`, and `PHAssetEditOperation.setLivePhotoVideoPlaybackEnabled`: macOS 27.3 SDK only, and Xcode 27.2 must be able to build the package. `SourceLayoutTests` fails if they appear.
 - Hidden photos, by the owner's rule: `includeHiddenAssets = true`, `isHidden` of a change request, `isHidden` as a filter, sort key or result, the album subtype `smartAlbumAllHidden` as an argument, and `estimatedAssetCount`, which may count hidden members. `insertAssets`, `replaceAssets` and `moveAssets` of an album, for the reason given with `AlbumEdit` below.
 - No public API at all: Recently Deleted, people, memories, creating shared albums, Photos' own search.
 
