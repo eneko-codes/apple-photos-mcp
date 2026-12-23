@@ -61,7 +61,7 @@ struct SourceLayoutTests {
         }
     }
 
-    @Test("No symbol that exists only in the macOS 27.3 SDK is used, because CI builds with Xcode 27.2")
+    @Test("No symbol that exists only in the macOS 27.3 SDK is used, so that Xcode 27.2 can build the package")
     func noSymbolOfTheNewestSDK() throws {
         for file in try swiftFiles() {
             let content = try text(file)
