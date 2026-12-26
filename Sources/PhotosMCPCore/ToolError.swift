@@ -41,6 +41,7 @@ public enum ToolError: Error, Equatable {
     case writeNotVerified(String)
     case imageTooLarge(bytes: Int)
     case downloadsUnavailable
+    case aliasNotFollowed(FinderAlias.Problem)
     case unsupportedHere(String)
 
     public var message: String {
@@ -213,6 +214,8 @@ public enum ToolError: Error, Equatable {
                 The image is \(bytes) bytes even at the lowest quality, above the \(Configuration.imageByteLimit) a result may carry. Ask for a smaller targetSize.
                 """
 
+        case .aliasNotFollowed(let problem):
+            return problem.localizedDescription
         case .downloadsUnavailable:
             return "The Downloads folder cannot be written. Check that it exists and that this server may write to it."
 

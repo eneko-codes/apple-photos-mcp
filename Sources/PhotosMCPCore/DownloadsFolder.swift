@@ -36,10 +36,21 @@ public struct DownloadsFolder: Sendable {
         candidate.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
+    private func followed(_ path: String) throws -> String {
+        do {
+            return try FinderAlias.following(path) { original in
+                guard FinderAlias.processCanRead(original), let found = Self.canonical(original) else { return false }
+                return found == root || Self.contains(root: root, candidate: found)
+            }
+        } catch let problem as FinderAlias.Problem {
+            throw ToolError.aliasNotFollowed(problem)
+        }
+    }
+
     public func resolve(_ raw: String, argument: String) throws -> ScopedPath {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ToolError.badArgument(name: argument, reason: "it is empty") }
-        guard let path = Self.canonical(UserHome.expandingTilde(in: trimmed)) else {
+        guard let path = Self.canonical(try followed(UserHome.expandingTilde(in: trimmed))) else {
             throw ToolError.badArgument(name: argument, reason: "an absolute path was expected")
         }
         guard Self.contains(root: root, candidate: path) else { throw ToolError.outsideDownloads(requested: trimmed) }
