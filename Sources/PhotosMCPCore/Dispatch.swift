@@ -46,34 +46,40 @@ public struct PhotoTools: ToolHandler {
     public func handle(_ call: ToolCall) async -> ToolOutput {
         let started = ContinuousClock.now
         let subject = Subject()
+        let trail = FinderAlias.Trail()
         let outcome = await Self.$subject.withValue(subject) {
-            await Deadline.run(within: timeout) {
-                do {
-                    return Result<ToolReply, any Error>.success(try await run(call))
-                } catch {
-                    return .failure(error)
+            await FinderAlias.$trail.withValue(trail) {
+                await ToolStandard.$noticesAddedLater.withValue({ trail.notices }) {
+                    await Deadline.run(within: timeout) {
+                        do {
+                            return Result<ToolReply, any Error>.success(try await run(call))
+                        } catch {
+                            return .failure(error)
+                        }
+                    }
                 }
             }
         }
         switch outcome {
         case .success(let reply)?:
-            return ToolOutput(content: reply.content, objects: reply.objects, count: reply.count)
+            let notices: [ToolOutput.Block] = trail.notices.isEmpty ? [] : [.text(trail.notices.joined(separator: "\n"))]
+            return ToolOutput(content: notices + reply.content, objects: reply.objects, count: reply.count)
         case .failure(let error)?:
-            return failure(error, tool: call.name, since: started, objects: subject.objects)
+            return failure(error, tool: call.name, since: started, objects: subject.objects, notices: trail.notices)
         case nil:
             return failure(
                 ToolError.timedOut(
                     seconds: Int(timeout.components.seconds), writes: ToolCatalog.writingNames.contains(call.name)),
-                tool: call.name, since: started, objects: subject.objects)
+                tool: call.name, since: started, objects: subject.objects, notices: trail.notices)
         }
     }
 
     private func failure(
-        _ error: any Error, tool: String, since started: ContinuousClock.Instant, objects: [TouchedObject]
+        _ error: any Error, tool: String, since started: ContinuousClock.Instant, objects: [TouchedObject], notices: [String]
     ) -> ToolOutput {
         Diagnostics.toolFailed(tool, error: error, since: started)
         let known = error as? ToolError ?? ToolError.photosFailure(error)
-        return ToolOutput(failure: Diagnostics.kind(of: known), text: known.message, objects: objects)
+        return ToolOutput(failure: Diagnostics.kind(of: known), text: ToolStandard.withNotices(notices, known.message), objects: objects)
     }
 
     func concerning(_ objects: [TouchedObject]) { Self.subject?.set(objects) }

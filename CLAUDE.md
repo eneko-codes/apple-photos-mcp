@@ -29,7 +29,9 @@ Check here before proposing a tool.
 
 ## The one exception to "no logic of its own"
 
-`photos_list` takes an optional `query`, a text filter over `PHAssetExtendedMetadata` caption, keywords and originalFilename, ignoring case and diacritics, because PhotoKit has no predicate for text. It is the owner's approved exception and the only one: `SystemPhotosReader.searchAssets` runs after the typed predicate and the album have narrowed the fetch, examines at most `Configuration.textSearchCeiling` assets in the listing's order within `Configuration.textSearchBudget`, and `PhotoTools.search` reports `Notice.scanStopped` or `Notice.partial` with the exact continuation. Never claim a total that was not counted. Rating, added date and location stay without a filter.
+`photos_list` takes an optional `query`, a text filter over `PHAssetExtendedMetadata` caption, keywords and originalFilename, ignoring case and diacritics, because PhotoKit has no predicate for text. It is the owner's approved exception and the only one over the library: `SystemPhotosReader.searchAssets` runs after the typed predicate and the album have narrowed the fetch, examines at most `Configuration.textSearchCeiling` assets in the listing's order within `Configuration.textSearchBudget`, and `PhotoTools.search` reports `Notice.scanStopped` or `Notice.partial` with the exact continuation. Never claim a total that was not counted. Rating, added date and location stay without a filter.
+
+The owner also authorised the logic Finder aliases need: `DownloadsFolder.resolve` follows them (`FinderAlias.swift`) before the Downloads rule and hands PhotoKit the original.
 
 ## Architecture
 
