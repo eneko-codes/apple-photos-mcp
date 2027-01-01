@@ -3,7 +3,7 @@ import Foundation
 public enum PhotosMCPServer {
 
     public static let name = "apple-photos-mcp"
-    public static let version = "2.1.0"
+    public static let version = "3.0.0"
 
     public static func run(library: PhotoLibrary = .system()) async {
         Diagnostics.started(version: version)
@@ -15,6 +15,6 @@ public enum PhotosMCPServer {
         tools: PhotoTools, log: @escaping @Sendable (String) -> Void = { _ in }
     ) -> MCPHandler {
         MCPHandler(
-            name: name, version: version, catalog: ToolCatalog.all(), tools: tools, log: log)
+            name: name, version: version, catalog: ToolCatalog.all(), tools: FolderChoosing(tools, server: name), log: log)
     }
 }

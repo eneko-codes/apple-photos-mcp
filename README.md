@@ -21,12 +21,13 @@ Not affiliated with or endorsed by Apple Inc.
 | `photos_status` | read | `authorizationStatus(for:)`, `unavailabilityReason` |
 | `photos_list` | read | `PHAsset.fetchAssets(with:)`, `(in:options:)`, `(withBurstIdentifier:options:)`, `fetchKeyAssets(in:options:)` |
 | `photos_get` | read | `extendedMetadata`, `PHAssetResource.assetResources(for:)`, `canPerform`, `fetchAssetCollectionsContaining` |
+| `photos_choose_folder` | opens the macOS folder panel, where you pick the folders this server may use | `NSOpenPanel`, security-scoped bookmarks |
 | `photos_get_image` | read; downloads from iCloud when `isNetworkAccessAllowed=true` | `PHImageManager.requestImage` |
 | `photos_list_albums` | read | `PHAssetCollection.fetchAssetCollections(with:subtype:options:)`, `(withLocalIdentifiers:options:)` |
 | `photos_list_folders` | read | `PHCollection.fetchTopLevelUserCollections`, `fetchCollections(in:)`, `PHCollectionList.fetchCollectionLists` |
 | `photos_map_identifiers` | read | `cloudIdentifierMappings(forLocalIdentifiers:)`, `localIdentifierMappings(for:)`, `(forSynced:)` |
 | `photos_list_changes` | read | `currentChangeToken`, `fetchPersistentChanges(since:)`, `changeDetails(for:)` |
-| `photos_export_resource` | writes a file into Downloads; downloads from iCloud when `isNetworkAccessAllowed=true` | `PHAssetResourceManager.writeData(for:toFile:options:)` |
+| `photos_export_resource` | writes a file into the folder chosen last; downloads from iCloud when `isNetworkAccessAllowed=true` | `PHAssetResourceManager.writeData(for:toFile:options:)` |
 | `photos_create_asset` | changes the library | `PHAssetCreationRequest` |
 | `photos_update_asset` | changes the library | `PHAssetChangeRequest(for:)` |
 | `photos_edit_asset` | replaces an edit, `expected_name` and `confirm=true` | `PHContentEditingOutput`, `PHAdjustmentData` |
@@ -45,10 +46,10 @@ Filters are typed `predicate` and `sortDescriptors` terms over the keys `PHFetch
 The server runs inside the macOS App Sandbox, signed with these entitlements:
 
 - `com.apple.security.personal-information.photos-library`: the photo library. macOS asks for it the first time a tool other than `photos_status` needs it.
-- `com.apple.security.files.downloads.read-write`: `~/Downloads`, the one folder files go to (`photos_export_resource`) and come from (`photos_create_asset`, `photos_edit_asset`). There is no setting for folders and no other folder: macOS refuses the rest, and the code names `~/Downloads` in its error before asking Photos anything. macOS may ask once for access to Downloads.
+- `com.apple.security.files.user-selected.read-write` and `com.apple.security.files.bookmarks.app-scope`: the folders you choose in the macOS folder panel that `photos_choose_folder` opens, and the memory of that choice. No entitlement and no line of code names a folder of yours. `photos_create_asset` and `photos_edit_asset` read from any chosen folder and `photos_export_resource` writes into the one chosen last; a path elsewhere is refused before Photos is asked anything, and the error says to call `photos_choose_folder`. A chosen folder is open to the server with everything inside it, so choose the narrowest one that holds what you need. The choice holds after a restart. To withdraw every choice, delete `chosen-folders.plist` from `~/Library/Containers/codes.eneko.apple-photos-mcp/Data/Library/Application Support` and restart Claude.
 - `com.apple.security.temporary-exception.files.home-relative-path.read-write` for `/Library/Logs/codes.eneko.mcp/`: the log below.
 
-Exports go straight into `~/Downloads`, under the resource's own name, with ` 2`, ` 3` added when the name is taken. Nothing is overwritten: the file is written to a hidden staging folder inside Downloads and linked to its final name only if that name is free, so a failed or abandoned export leaves no partial file. The staging folder goes with the call; one left by a call that died is removed by the first export made a day or more later, which lists only that hidden folder and nothing else in Downloads. Imports copy files into the library and never move or remove them.
+Exports go straight into the folder chosen last, under the resource's own name, with ` 2`, ` 3` added when the name is taken. Nothing is overwritten: the file is written to a hidden staging folder inside it and linked to its final name only if that name is free, so a failed or abandoned export leaves no partial file. The staging folder goes with the call; one left by a call that died is removed by the first export made a day or more later, which lists only that hidden folder and nothing else there. Imports copy files into the library and never move or remove them.
 
 ## Log
 
@@ -62,7 +63,7 @@ Run `./scripts/pack.sh`. It builds the release binary for Apple silicon, takes t
 
 ## Known limits
 
-What ran against fakes: every tool, every refusal, every read-back and every bound, in the test suite. What ran with the packed 2.1.0 on macOS 27.3, against a real library with full access and one invented image: importing it from Downloads, putting it in a new album, `photos_get`, `photos_list` on the library and on the album, identifier mapping, the change history and deleting the album. The other tools have not run against Photos with this version, so the handling of image answers, exports, edits and deleting photos have not been seen working in it.
+What ran against fakes: every tool, every refusal, every read-back and every bound, in the test suite. What ran with the packed 2.1.0 on macOS 27.3, against a real library with full access and one invented image: importing it from Downloads, putting it in a new album, `photos_get`, `photos_list` on the library and on the album, identifier mapping, the change history and deleting the album. The other tools did not run against Photos with 2.1.0, so the handling of image answers, exports, edits and deleting photos was not seen working in it. Version 3.0.0, which replaced Downloads by the folders you choose, has not run against Photos.
 
 Seen on macOS 27.3 against a real library with invented images, with an earlier version whose calls were the same except those named under "Not exercised": importing, exporting, properties, caption and keywords, the text query, editing and reverting, showing an image, albums and folders, cloud identifiers, the change history and deleting.
 

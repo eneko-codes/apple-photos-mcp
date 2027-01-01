@@ -460,7 +460,7 @@ public final class Arguments {
         return entries.compactMap(\.stringValue)
     }
 
-    public func resources(downloads: DownloadsFolder) throws -> [ResourceInput] {
+    public func resources(files: FileScope) throws -> [ResourceInput] {
         guard let raw = given("resources") else { throw ToolError.missingArgument("resources") }
         guard let items = raw.arrayValue, items.allSatisfy({ $0.objectValue != nil }),
             Configuration.resourceCountRange.contains(items.count)
@@ -482,7 +482,7 @@ public final class Arguments {
             guard let path = fields["fileURL"]?.stringValue else {
                 throw ToolError.badArgument(name: "resources", reason: "a resource needs a fileURL, an absolute path")
             }
-            let scoped = try downloads.resolve(path, argument: "resources")
+            let scoped = try files.resolve(path, argument: "resources")
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: scoped.path, isDirectory: &isDirectory), !isDirectory.boolValue
             else { throw ToolError.notARegularFile(scoped.path) }
