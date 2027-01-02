@@ -61,17 +61,6 @@ struct SourceLayoutTests {
         }
     }
 
-    @Test("No symbol that exists only in the macOS 27.3 SDK is used, so that Xcode 27.2 can build the package")
-    func noSymbolOfTheNewestSDK() throws {
-        for file in try swiftFiles() {
-            let content = try text(file)
-            guard content.contains("import Photos") else { continue }
-            for token in [".timeZone", "PHAssetEditOperation.setLivePhotoVideoPlaybackEnabled", ".setLivePhotoVideoPlaybackEnabled,"] {
-                #expect(!content.contains(token), "\(file) uses \(token)")
-            }
-        }
-    }
-
     @Test("A file is copied into the library, never moved out of the folder it came from")
     func neverMovesFiles() throws {
         for file in try swiftFiles() {

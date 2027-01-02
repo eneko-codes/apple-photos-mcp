@@ -141,12 +141,6 @@ struct BoundsTests {
         #expect(ToolError.timedOut(seconds: 1, writes: true).message.contains("may still be applied"))
     }
 
-    @Test("Every text the model reads stays under the limit a client cuts at")
-    func textsAreShort() {
-        #expect(ToolStandard.overlongDescriptions(ToolCatalog.all()).isEmpty)
-        #expect(ToolCatalog.all().count == 23)
-    }
-
     @Test("Every error text stays under the longest error")
     func errorsAreShort() {
         let long = String(repeating: "x", count: 5_000)

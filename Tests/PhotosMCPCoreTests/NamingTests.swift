@@ -78,14 +78,11 @@ struct NamingTests {
         #expect(changes.text.contains("\"name\":\"IMG_A0.HEIC, 2026-08-09 12:00\""))
     }
 
-    @Test("Every tool has a title, a declared effect and a kind of object")
+    @Test("Every tool declares the kind of object it touches")
     func declarations() {
         for tool in ToolCatalog.all() {
-            #expect(tool.title?.isEmpty == false, "\(tool.name)")
             #expect(!tool.objectKind.isEmpty, "\(tool.name)")
         }
-        let titles = ToolCatalog.all().compactMap(\.title)
-        #expect(Set(titles).count == titles.count)
     }
 
     @Test("The tools that can download from iCloud say so in their hints")

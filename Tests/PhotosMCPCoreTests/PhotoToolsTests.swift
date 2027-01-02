@@ -280,6 +280,12 @@ struct PhotoToolsTests {
             ToolCatalog.deleteAlbumName,
             ["localIdentifier": .string(Fixtures.identifier("AL")), "expected_name": "  trip ", "confirm": true], fake: fake)
         #expect(!loose.isError)
+        let long = String(repeating: "T", count: 200)
+        let cut = await call(
+            ToolCatalog.deleteAlbumName,
+            ["localIdentifier": .string(Fixtures.identifier("LO")), "expected_name": "Short", "confirm": true],
+            fake: { let fake = library(); fake.state.withLock { $0.albums = [Fixtures.album("LO", title: long)] }; return fake }())
+        #expect(cut.text.contains("the name is cut here at 80 characters"))
     }
 
     @Test("Album and folder tools: one operation at a time, and no change is no call")
