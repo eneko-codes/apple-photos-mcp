@@ -95,7 +95,7 @@ public struct SystemPhotosReader: PhotosReading {
         }
     }
 
-    private static func renderImage(of asset: PHAsset, _ request: ImageRequest) throws -> ImageResult {
+    static func imageOptions(for request: ImageRequest) -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
         options.version =
             switch request.version {
@@ -110,6 +110,11 @@ public struct SystemPhotosReader: PhotosReading {
         if let crop = request.normalizedCropRect {
             options.normalizedCropRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height)
         }
+        return options
+    }
+
+    private static func renderImage(of asset: PHAsset, _ request: ImageRequest) throws -> ImageResult {
+        let options = imageOptions(for: request)
         var delivery = ImageDelivery<NSImage>()
         PHImageManager.default().requestImage(
             for: asset, targetSize: CGSize(width: request.width, height: request.height),
@@ -130,7 +135,7 @@ public struct SystemPhotosReader: PhotosReading {
         return result
     }
 
-    private static func encode(_ image: CGImage) throws -> ImageResult {
+    static func encode(_ image: CGImage) throws -> ImageResult {
         var current = image
         var scaled = false
         let longest = max(image.width, image.height)

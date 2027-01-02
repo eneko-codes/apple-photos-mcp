@@ -43,7 +43,6 @@ public enum ToolError: Error, Equatable {
     case noFolderChosen
     case chosenFolderUnavailable(path: String)
     case aliasNotFollowed(FinderAlias.Problem)
-    case unsupportedHere(String)
 
     public var message: String {
         switch self {
@@ -122,10 +121,14 @@ public enum ToolError: Error, Equatable {
             return refusal
 
         case .nameMismatch(let kind, let expected, let present):
+            let whole =
+                present.count > ToolStandard.echoWidth
+                ? "the name is cut here at \(ToolStandard.echoWidth) characters, so pass the whole one from a result that shows the object"
+                : "pass the name shown here"
             return """
                 The \(kind) is named '\(ToolStandard.echo(present))', not '\(ToolStandard.echo(expected))'. Nothing was changed.
 
-                expected_name is compared ignoring letter case and surrounding spaces, and is the name exactly as a result shows it. If the identifier is the one meant, pass the name shown here; if not, look for the right object again.
+                expected_name is compared ignoring letter case and surrounding spaces, and is the name exactly as a result shows it. If the identifier is the one meant, \(whole); if not, look for the right object again.
                 """
 
         case .namesMismatch(let kind, let differing, let total):
@@ -222,9 +225,6 @@ public enum ToolError: Error, Equatable {
                 '\(ToolStandard.echo(path))', the folder the person chose last, cannot be written, so nothing was saved. Call \
                 photos_choose_folder so that the person can choose another, then repeat this call.
                 """
-
-        case .unsupportedHere(let detail):
-            return detail
         }
     }
 
@@ -266,7 +266,7 @@ public enum ToolError: Error, Equatable {
             return """
                 No Photos access: macOS has not asked yet, or asked and got no answer.
 
-                The first call to any tool but photos_status asks for it, and macOS shows the consent dialog. photos_status never asks.
+                The first call to any tool but photos_status and photos_choose_folder asks for it, and macOS shows the consent dialog. photos_status never asks.
                 """
 
         case .denied:

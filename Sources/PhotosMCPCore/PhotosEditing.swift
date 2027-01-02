@@ -44,8 +44,6 @@ public struct SystemPhotosEditor: PhotosEditing {
         return PhotoMapping.record(asset)
     }
 
-    private static let livePhotoPlaybackOperation = PHAssetEditOperation(rawValue: 4)
-
     private static func apply(_ edits: AssetEdits, to request: PHAssetChangeRequest) {
         if let creationDate = edits.creationDate { request.creationDate = creationDate }
         switch edits.location {
@@ -70,11 +68,7 @@ public struct SystemPhotosEditor: PhotosEditing {
     }
 
     private static func requireLivePhotoPlayback(_ assets: [PHAsset]) throws {
-        guard let operation = livePhotoPlaybackOperation else {
-            throw ToolError.unsupportedHere(
-                "This macOS cannot say whether setLivePhotoVideoPlaybackEnabled is allowed on an asset, and a request Photos does not allow raises an exception. Nothing was changed.")
-        }
-        let refused = assets.filter { !$0.mediaSubtypes.contains(.photoLive) || !$0.canPerform(operation) }
+        let refused = assets.filter { !$0.mediaSubtypes.contains(.photoLive) || !$0.canPerform(.setLivePhotoVideoPlaybackEnabled) }
         guard refused.isEmpty else {
             throw ToolError.editNotAllowed(
                 operation: "setLivePhotoVideoPlaybackEnabled", identifiers: refused.map(\.localIdentifier))
@@ -212,7 +206,7 @@ public struct SystemPhotosEditor: PhotosEditing {
         return try await SystemPhotosReader().album(identifier)
     }
 
-    private static func validate(_ edit: FolderEdit, count: Int) throws {
+    static func validate(_ edit: FolderEdit, count: Int) throws {
         func fail(_ reason: String) -> ToolError { .badArgument(name: "folder", reason: reason) }
         if let insert = edit.insert {
             guard insert.identifiers.count == insert.indexes.count else { throw fail("identifiers and indexes must have the same count") }
@@ -232,11 +226,11 @@ public struct SystemPhotosEditor: PhotosEditing {
         }
     }
 
-    private static func indexSet(_ indexes: [Int]) -> IndexSet {
+    static func indexSet(_ indexes: [Int]) -> IndexSet {
         indexes.reduce(into: IndexSet()) { $0.insert($1) }
     }
 
-    private static func ordered<T>(_ items: [T], by indexes: [Int]) -> [T] {
+    static func ordered<T>(_ items: [T], by indexes: [Int]) -> [T] {
         zip(indexes, items).sorted { $0.0 < $1.0 }.map(\.1)
     }
 
