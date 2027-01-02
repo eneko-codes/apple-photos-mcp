@@ -31,7 +31,7 @@ Check here before proposing a tool.
 
 `photos_list` takes an optional `query`, a text filter over `PHAssetExtendedMetadata` caption, keywords and originalFilename, ignoring case and diacritics, because PhotoKit has no predicate for text. It is the owner's approved exception and the only one over the library: `SystemPhotosReader.searchAssets` runs after the typed predicate and the album have narrowed the fetch, examines at most `Configuration.textSearchCeiling` assets in the listing's order within `Configuration.textSearchBudget`, and `PhotoTools.search` reports `Notice.scanStopped` or `Notice.partial` with the exact continuation. Never claim a total that was not counted. Rating, added date and location stay without a filter.
 
-The owner also authorised the logic Finder aliases need: `DownloadsFolder.resolve` follows them (`FinderAlias.swift`) before the Downloads rule and hands PhotoKit the original.
+The owner also authorised the logic Finder aliases need: `FileScope.resolve` follows them (`FinderAlias.swift`) before the chosen-folder rule and hands PhotoKit the original.
 
 ## Architecture
 
@@ -44,6 +44,6 @@ The owner also authorised the logic Finder aliases need: `DownloadsFolder.resolv
 - Filters are typed. `AssetKey` and `AlbumKey` are enums of the keys `PHFetchOptions` supports, each with the operand kind and operators it takes; `PhotoMapping.predicate` builds `NSPredicate` without a format string except the `mediaSubtypes` bit test. `PageOrder` breaks ties on equal sort values by `localIdentifier` so pages join.
 - Names are PhotoKit's. `PhotoNames` lists the Swift case names of every enumeration the tools read or write, `PhotoMapping` maps them to PhotoKit and back, and `ArgumentsTests` holds the two lists equal, but for `smartAlbumAllHidden`, which is read and never asked for.
 - Object names live in `Naming`: an asset is its original file name, date and clipped caption, a collection is its path (`PhotoMapping.path` walks `fetchCollectionListsContaining`). `expected_name` is compared against the name as `Naming` builds it, so the name a result shows is the name a call needs.
-- Files go through `DownloadsFolder`, which canonicalises before comparing and refuses anything outside `~/Downloads`; the entitlement is the real limit. Exports are staged in `Configuration.stagingFolderName` inside Downloads and placed with `link` by `PhotoTools.publish`.
+- Files go through `FileScope`, which canonicalises before comparing and refuses anything outside the folders the person chose; the sandbox is the real limit. `ChosenFolders` opens the panel and keeps the bookmarks; ask it on each call, because a folder can be chosen while the server runs. Exports are staged in `Configuration.stagingFolderName` inside the folder chosen last and placed with `link` by `PhotoTools.publish`.
 - Images are requested synchronously on a thread of their own, so the main queue is not needed. `ImageDelivery` collects every answer Photos gives, keeps the first image against later empty callbacks and puts the reason for a missing image in words.
 - `PhotoTools.handle` abandons any call at `Configuration.callTimeout`; for a tool that writes, the error says the change may still land.

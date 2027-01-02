@@ -27,17 +27,17 @@ public struct PhotoTools: ToolHandler {
     @TaskLocal static var subject: Subject?
 
     let library: PhotoLibrary
-    let downloads: DownloadsFolder
+    let files: FileScope
     let calendar: Calendar
     let format: Format
     let timeout: Duration
 
     public init(
-        library: PhotoLibrary, downloads: DownloadsFolder = DownloadsFolder(), calendar: Calendar = .current,
+        library: PhotoLibrary, files: FileScope = FileScope(), calendar: Calendar = .current,
         timeout: Duration = Configuration.callTimeout
     ) {
         self.library = library
-        self.downloads = downloads
+        self.files = files
         self.calendar = calendar
         self.format = Format(calendar: calendar)
         self.timeout = timeout
@@ -150,10 +150,8 @@ public struct PhotoTools: ToolHandler {
         if let reason = library.reading.unavailabilityReason() {
             lines.append("The library is unavailable: \(reason.domain) error \(reason.code)\(reason.name.map { " (\($0))" } ?? "").")
         }
-        var isDirectory: ObjCBool = false
-        let reachable = FileManager.default.fileExists(atPath: downloads.path, isDirectory: &isDirectory) && isDirectory.boolValue
         lines.append(
-            "Files go only to and come only from \(downloads.path) (\(reachable ? "reachable" : "not a folder this process can reach")): photos_export_resource writes there, photos_create_asset and photos_edit_asset read from there.")
+            "\(files.folders.summary) photos_choose_folder lets the person choose one. photos_export_resource writes into the folder chosen last; photos_create_asset and photos_edit_asset read from any chosen folder.")
         lines.append(
             """
             Sizes: assets \(Configuration.defaultAssetLimit) a page (at most \(Configuration.assetLimitRange.upperBound)); collections \(Configuration.defaultCollectionLimit) a page (at most \(Configuration.collectionLimitRange.upperBound)); \(Configuration.identifierRange.lowerBound) to \(Configuration.identifierRange.upperBound) identifiers per change; images up to \(Configuration.imageSizeRange.upperBound) pixels a side and \(Configuration.imageByteLimit) bytes; calls abandoned after \(Configuration.callTimeout.components.seconds) seconds.

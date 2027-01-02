@@ -22,21 +22,21 @@ struct AliasPathTests {
         let workspace = try Workspace()
         defer { workspace.remove() }
         let original = try workspace.file("photo.heic")
-        let aliasPath = workspace.downloads.appendingPathComponent("photo alias").path
+        let aliasPath = workspace.chosen.appendingPathComponent("photo alias").path
         try alias(at: aliasPath, of: original)
         let fake = FakePhotoLibrary()
         let output = await importing(aliasPath, fake: fake, workspace: workspace)
         #expect(!output.isError && output.text.contains("is a Finder alias of"), "\(output.text)")
         let handed = fake.state.withLock { $0.created }.flatMap { $0 }.map(\.path)
-        #expect(handed.count == 1 && handed.allSatisfy { $0.hasSuffix("/Downloads/photo.heic") }, "\(handed)")
+        #expect(handed.count == 1 && handed.allSatisfy { $0.hasSuffix("/Chosen/photo.heic") }, "\(handed)")
     }
 
-    @Test("An original outside Downloads is refused without its path")
+    @Test("An original outside the chosen folders is refused without its path")
     func refusesAnOriginalOutside() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
         let original = try workspace.file("secret.heic", in: workspace.imports)
-        let aliasPath = workspace.downloads.appendingPathComponent("photo alias").path
+        let aliasPath = workspace.chosen.appendingPathComponent("photo alias").path
         try alias(at: aliasPath, of: original)
         let fake = FakePhotoLibrary()
         let output = await importing(aliasPath, fake: fake, workspace: workspace)

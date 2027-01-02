@@ -33,6 +33,7 @@ public enum ToolCatalog {
 
     public static func all() -> [Tool] {
         [
+            ChosenFolders.tool(prefix: "photos"),
             status, list, get, getImage, exportResource, createAsset, updateAsset, editAsset,
             revertAsset, deleteAssets, listAlbums, createAlbum, updateAlbum, renameAlbum, deleteAlbum,
             listFolders, createFolder, updateFolder, renameFolder, deleteFolder, mapIdentifiers, listChanges,
@@ -279,18 +280,18 @@ public enum ToolCatalog {
 
     static let exportResource = Tool(
         name: exportResourceName, title: "Export an asset's file",
-        description: "Writes one file of an asset into the Downloads folder.",
+        description: "Writes one file of an asset into the folder the person chose last.",
         inputSchema: object(properties: [
             "localIdentifier": assetIdentifier,
             "type": names(PhotoNames.resourceType, "PHAssetResourceType; left out, the photo, else the video, else the audio."),
             "filename": string("File name for the export instead of the resource's own.", maxLength: Configuration.filenameWidth),
             "isNetworkAccessAllowed": isNetworkAccessAllowed,
         ], required: ["localIdentifier"]), annotations: additiveFromICloud, effect: .create, on: "file",
-        unconfirmedBecause: "It writes one new file in Downloads and never overwrites or removes a file; the only data that comes from outside the Mac is an iCloud download, which happens only when isNetworkAccessAllowed=true is passed.")
+        unconfirmedBecause: "It writes one new file in the folder the person chose last and never overwrites or removes a file; the only data that comes from outside the Mac is an iCloud download, which happens only when isNetworkAccessAllowed=true is passed.")
 
     static let createAsset = Tool(
         name: createAssetName, title: "Import an asset",
-        description: "Imports an asset into the library from files in the Downloads folder.",
+        description: "Imports an asset into the library from files in a folder the person chose.",
         inputSchema: object(
             properties: edits([
                 "resources": array(

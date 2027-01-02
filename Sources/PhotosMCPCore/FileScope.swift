@@ -8,16 +8,20 @@ public struct ScopedPath: Sendable, Equatable, Hashable {
     }
 }
 
-public struct DownloadsFolder: Sendable {
-    public let url: URL
-    private let root: String
+public struct FileScope: Sendable {
+    let folders: ChosenFolders
 
-    public init(url: URL = UserHome.url.appendingPathComponent("Downloads", isDirectory: true)) {
-        self.url = url
-        self.root = Self.canonical(url.path) ?? url.path
+    public init(folders: ChosenFolders = .shared) {
+        self.folders = folders
     }
 
-    var path: String { url.path }
+    func destination() throws -> URL {
+        guard let folder = folders.destination else { throw ToolError.noFolderChosen }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else { throw ToolError.chosenFolderUnavailable(path: folder.path) }
+        return folder
+    }
 
     static func canonical(_ path: String) -> String? {
         guard path.hasPrefix("/") else { return nil }
@@ -32,15 +36,11 @@ public struct DownloadsFolder: Sendable {
         return String(resolved.dropLast())
     }
 
-    static func contains(root: String, candidate: String) -> Bool {
-        candidate.hasPrefix(root.hasSuffix("/") ? root : root + "/")
-    }
-
     private func followed(_ path: String) throws -> String {
         do {
             return try FinderAlias.following(path) { original in
                 guard FinderAlias.processCanRead(original), let found = Self.canonical(original) else { return false }
-                return found == root || Self.contains(root: root, candidate: found)
+                return folders.contains(found)
             }
         } catch let problem as FinderAlias.Problem {
             throw ToolError.aliasNotFollowed(problem)
@@ -53,7 +53,10 @@ public struct DownloadsFolder: Sendable {
         guard let path = Self.canonical(try followed(UserHome.expandingTilde(in: trimmed))) else {
             throw ToolError.badArgument(name: argument, reason: "an absolute path was expected")
         }
-        guard Self.contains(root: root, candidate: path) else { throw ToolError.outsideDownloads(requested: trimmed) }
+        guard folders.contains(path) else {
+            throw ToolError.outsideChosenFolders(refusal: folders.refusal(path: path, prefix: "photos"))
+        }
+        guard !folders.paths.contains(path) else { throw ToolError.notARegularFile(path) }
         return ScopedPath(path: path)
     }
 }

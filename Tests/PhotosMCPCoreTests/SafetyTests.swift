@@ -34,7 +34,7 @@ struct AccessOrderTests {
 
     @Test("Every tool refuses a bad argument without asking Photos for access")
     func refusedBeforeAccess() async {
-        let covered = Set(Self.refusedForArguments.map(\.0)).union([ToolCatalog.statusName])
+        let covered = Set(Self.refusedForArguments.map(\.0)).union([ToolCatalog.statusName, "photos_choose_folder"])
         #expect(covered == Set(ToolCatalog.all().map(\.name)))
         for (name, arguments) in Self.refusedForArguments {
             let fake = FakePhotoLibrary(authorization: .notDetermined)
@@ -281,7 +281,7 @@ struct ExportSafetyTests {
     }
 
     private func names(_ workspace: Workspace) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: workspace.downloads.path).sorted()
+        try FileManager.default.contentsOfDirectory(atPath: workspace.chosen.path).sorted()
     }
 
     @Test("Parallel exports of two resources with one name end in two files")
@@ -300,7 +300,7 @@ struct ExportSafetyTests {
     func existing() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let existing = workspace.downloads.appendingPathComponent("IMG_0001.HEIC")
+        let existing = workspace.chosen.appendingPathComponent("IMG_0001.HEIC")
         try Data("mine".utf8).write(to: existing)
         let result = await call(ToolCatalog.exportResourceName, ["localIdentifier": .string(Fixtures.identifier("A0"))], fake: library(), workspace: workspace)
         #expect(!result.isError)
@@ -308,7 +308,7 @@ struct ExportSafetyTests {
         #expect(try names(workspace) == ["IMG_0001 2.HEIC", "IMG_0001.HEIC"])
     }
 
-    @Test("A failed export leaves nothing in Downloads, and an iCloud-only resource says how to get it")
+    @Test("A failed export leaves nothing in the chosen folder, and an iCloud-only resource says how to get it")
     func partialFile() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
@@ -344,11 +344,11 @@ struct ExportSafetyTests {
         #expect(try names(own) == ["sneaky_.._name.heic"])
     }
 
-    @Test("A stale staging folder is swept and a recent one is kept, without listing anything else in Downloads")
+    @Test("A stale staging folder is swept and a recent one is kept, without listing anything else there")
     func staleStaging() throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let parent = workspace.downloads.appendingPathComponent(Configuration.stagingFolderName)
+        let parent = workspace.chosen.appendingPathComponent(Configuration.stagingFolderName)
         let stale = parent.appendingPathComponent("old")
         let recent = parent.appendingPathComponent("new")
         for folder in [stale, recent] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
@@ -362,7 +362,7 @@ struct ExportSafetyTests {
         let workspace = try Workspace()
         defer { workspace.remove() }
         _ = await call(ToolCatalog.exportResourceName, ["localIdentifier": .string(Fixtures.identifier("A0"))], fake: library(), workspace: workspace)
-        let all = try FileManager.default.contentsOfDirectory(atPath: workspace.downloads.path)
+        let all = try FileManager.default.contentsOfDirectory(atPath: workspace.chosen.path)
         #expect(all == ["IMG_0001.HEIC"])
     }
 

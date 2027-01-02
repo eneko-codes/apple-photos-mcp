@@ -26,7 +26,7 @@ public enum ToolError: Error, Equatable {
     case nothingToChange
     case editNotAllowed(operation: String, identifiers: [String])
     case conflictingArguments(String)
-    case outsideDownloads(requested: String)
+    case outsideChosenFolders(refusal: String)
     case nameMismatch(kind: String, expected: String, present: String)
     case namesMismatch(kind: String, differing: [NameDifference], total: Int)
     case expectedNamesCount(kind: String, expected: Int, given: Int)
@@ -40,7 +40,8 @@ public enum ToolError: Error, Equatable {
     case timedOut(seconds: Int, writes: Bool)
     case writeNotVerified(String)
     case imageTooLarge(bytes: Int)
-    case downloadsUnavailable
+    case noFolderChosen
+    case chosenFolderUnavailable(path: String)
     case aliasNotFollowed(FinderAlias.Problem)
     case unsupportedHere(String)
 
@@ -117,12 +118,8 @@ public enum ToolError: Error, Equatable {
         case .conflictingArguments(let detail):
             return detail
 
-        case .outsideDownloads(let requested):
-            return """
-                '\(ToolStandard.echo(requested))' is not inside the Downloads folder. This server reads files only from ~/Downloads, and macOS refuses it anything else.
-
-                Put the file in ~/Downloads and pass its path there.
-                """
+        case .outsideChosenFolders(let refusal):
+            return refusal
 
         case .nameMismatch(let kind, let expected, let present):
             return """
@@ -197,7 +194,7 @@ public enum ToolError: Error, Equatable {
             let tail =
                 writes
                 ? """
-                A change already sent to Photos may still be applied, for instance when someone answers a system dialog later. Look before repeating it: photos_get or photos_list for assets, photos_list_albums or photos_list_folders for albums and folders, the Downloads folder for an export.
+                A change already sent to Photos may still be applied, for instance when someone answers a system dialog later. Look before repeating it: photos_get or photos_list for assets, photos_list_albums or photos_list_folders for albums and folders, the folder chosen last for an export.
                 """
                 : "Nothing was changed. Photos may be waiting on an iCloud download or on a consent dialog."
             return "The call did not finish within \(seconds) seconds and was abandoned. \(tail)"
@@ -215,9 +212,16 @@ public enum ToolError: Error, Equatable {
                 """
 
         case .aliasNotFollowed(let problem):
-            return problem.localizedDescription
-        case .downloadsUnavailable:
-            return "The Downloads folder cannot be written. Check that it exists and that this server may write to it."
+            return FinderAlias.explanation(of: problem, chooser: "photos" + ChosenFolders.toolSuffix)
+
+        case .noFolderChosen:
+            return ChosenFolders.noneChosen(prefix: "photos")
+
+        case .chosenFolderUnavailable(let path):
+            return """
+                '\(ToolStandard.echo(path))', the folder the person chose last, cannot be written, so nothing was saved. Call \
+                photos_choose_folder so that the person can choose another, then repeat this call.
+                """
 
         case .unsupportedHere(let detail):
             return detail

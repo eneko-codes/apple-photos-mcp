@@ -41,21 +41,21 @@ struct ArgumentsTests {
         #expect(PhotoMapping.burstSelectionTypes.map(\.0) == PhotoNames.burstSelectionTypes)
     }
 
-    @Test("A path is canonicalised before it is compared, so a sibling, a parent or a link cannot slip out of Downloads")
-    func downloadsFolder() throws {
+    @Test("A path is canonicalised before it is compared, so a sibling, a parent or a link cannot slip out of a chosen folder")
+    func fileScope() throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
-        let sibling = workspace.root.appendingPathComponent("Downloads-old")
+        let sibling = workspace.root.appendingPathComponent("Chosen-old")
         try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(
-            at: workspace.downloads.appendingPathComponent("link"), withDestinationURL: workspace.imports)
-        let folder = DownloadsFolder(url: workspace.downloads)
+            at: workspace.chosen.appendingPathComponent("link"), withDestinationURL: workspace.imports)
+        let folder = FileScope(folders: workspace.folders)
         #expect(throws: ToolError.self) { try folder.resolve(sibling.appendingPathComponent("a.heic").path, argument: "fileURL") }
-        #expect(throws: ToolError.self) { try folder.resolve(workspace.downloads.path + "/link/a.heic", argument: "fileURL") }
-        #expect(throws: ToolError.self) { try folder.resolve(workspace.downloads.path + "/../Imports/a.heic", argument: "fileURL") }
-        #expect(throws: ToolError.self) { try folder.resolve(workspace.downloads.path, argument: "fileURL") }
+        #expect(throws: ToolError.self) { try folder.resolve(workspace.chosen.path + "/link/a.heic", argument: "fileURL") }
+        #expect(throws: ToolError.self) { try folder.resolve(workspace.chosen.path + "/../Imports/a.heic", argument: "fileURL") }
+        #expect(throws: ToolError.self) { try folder.resolve(workspace.chosen.path, argument: "fileURL") }
         #expect(throws: ToolError.self) { try folder.resolve("relative.heic", argument: "fileURL") }
-        #expect((try? folder.resolve(workspace.downloads.path + "/a.heic", argument: "fileURL")) != nil)
+        #expect((try? folder.resolve(workspace.chosen.path + "/a.heic", argument: "fileURL")) != nil)
     }
 
     @Test("Dates that do not exist are refused, never moved")
