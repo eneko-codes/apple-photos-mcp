@@ -5,20 +5,24 @@ import Testing
 
 struct Workspace {
     let root: URL
-    let downloads: URL
+    let chosen: URL
     let imports: URL
 
     init() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("photos-test-\(UUID().uuidString)")
         root = base
-        downloads = base.appendingPathComponent("Downloads")
+        chosen = base.appendingPathComponent("Chosen")
         imports = base.appendingPathComponent("Imports")
-        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: imports, withIntermediateDirectories: true)
     }
 
+    var folders: ChosenFolders {
+        ChosenFolders(paths: [FileScope.canonical(chosen.path) ?? chosen.path], canWrite: true)
+    }
+
     func file(_ name: String, in folder: URL? = nil) throws -> String {
-        let url = (folder ?? downloads).appendingPathComponent(name)
+        let url = (folder ?? chosen).appendingPathComponent(name)
         try Data("pixels".utf8).write(to: url)
         return url.path
     }
@@ -32,7 +36,7 @@ func call(
 ) async -> ToolOutput {
     let tools = PhotoTools(
         library: fake.library,
-        downloads: DownloadsFolder(url: workspace?.downloads ?? URL(fileURLWithPath: "/nonexistent-downloads")),
+        files: FileScope(folders: workspace?.folders ?? ChosenFolders(paths: [], canWrite: true)),
         calendar: Fixtures.calendar, timeout: timeout)
     return await tools.handle(.init(name: name, arguments: arguments))
 }
@@ -127,7 +131,7 @@ struct PhotoToolsTests {
         #expect(result.text.contains("targetSize.width=2000 is outside 1–1568; 1568 was used."))
     }
 
-    @Test("Export goes straight into Downloads, keeps the file name and numbers a taken one, never overwriting")
+    @Test("Export goes straight into the folder chosen last, keeps the file name and numbers a taken one, never overwriting")
     func export() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
@@ -141,30 +145,34 @@ struct PhotoToolsTests {
         let arguments: [String: Value] = ["localIdentifier": .string(Fixtures.identifier("A0"))]
         let first = await call(ToolCatalog.exportResourceName, arguments, fake: fake, workspace: workspace)
         let second = await call(ToolCatalog.exportResourceName, arguments, fake: fake, workspace: workspace)
-        #expect(first.text.contains(workspace.downloads.appendingPathComponent("IMG_0001.HEIC").path))
-        #expect(second.text.contains(workspace.downloads.appendingPathComponent("IMG_0001 2.HEIC").path))
-        let names = try FileManager.default.contentsOfDirectory(atPath: workspace.downloads.path).sorted()
+        #expect(first.text.contains(workspace.chosen.appendingPathComponent("IMG_0001.HEIC").path))
+        #expect(second.text.contains(workspace.chosen.appendingPathComponent("IMG_0001 2.HEIC").path))
+        let names = try FileManager.default.contentsOfDirectory(atPath: workspace.chosen.path).sorted()
         #expect(names == ["IMG_0001 2.HEIC", "IMG_0001.HEIC"])
         let named = await call(
             ToolCatalog.exportResourceName, ["localIdentifier": arguments["localIdentifier"] ?? "", "filename": "../../escape.heic"],
             fake: fake, workspace: workspace)
-        #expect(named.text.contains(workspace.downloads.appendingPathComponent("_.._escape.heic").path))
+        #expect(named.text.contains(workspace.chosen.appendingPathComponent("_.._escape.heic").path))
         let missing = await call(
             ToolCatalog.exportResourceName, ["localIdentifier": arguments["localIdentifier"] ?? "", "type": "pairedVideo"],
             fake: fake, workspace: workspace)
         #expect(missing.isError && missing.text.contains("no resource of type 'pairedVideo'"))
     }
 
-    @Test("Without a Downloads folder an export fails before anything is written")
-    func exportWithoutDownloads() async {
+    @Test("Without a chosen folder, or with one that is gone, an export fails before anything is written")
+    func exportWithoutFolder() async throws {
         let fake = library()
         fake.state.withLock { $0.resources[Fixtures.identifier("A0")] = [ResourceRecord(type: "photo", filename: "a.heic", contentType: "public.heic")] }
         let result = await call(ToolCatalog.exportResourceName, ["localIdentifier": .string(Fixtures.identifier("A0"))], fake: fake)
-        #expect(result.isError)
+        #expect(result.isError && result.text.contains("photos_choose_folder"))
+        let gone = try Workspace()
+        gone.remove()
+        let missing = await call(ToolCatalog.exportResourceName, ["localIdentifier": .string(Fixtures.identifier("A0"))], fake: fake, workspace: gone)
+        #expect(missing.isError && missing.text.contains("photos_choose_folder"))
         #expect(fake.state.withLock { $0.exported }.isEmpty)
     }
 
-    @Test("Imports read files only from the Downloads folder")
+    @Test("Imports read files only from a folder the person chose")
     func importScope() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }
@@ -175,16 +183,16 @@ struct PhotoToolsTests {
         let allowed = await call(ToolCatalog.createAssetName, resources(inside), fake: fake, workspace: workspace)
         #expect(!allowed.isError)
         let refused = await call(ToolCatalog.createAssetName, resources(outside), fake: fake, workspace: workspace)
-        #expect(refused.isError && refused.text.contains("not inside the Downloads folder"))
+        #expect(refused.isError && refused.text.contains("outside the folders the person chose"))
         let escape = await call(
-            ToolCatalog.createAssetName, resources(workspace.downloads.path + "/../Imports/secret.heic"),
+            ToolCatalog.createAssetName, resources(workspace.chosen.path + "/../Imports/secret.heic"),
             fake: fake, workspace: workspace)
         #expect(escape.isError)
-        let link = workspace.downloads.appendingPathComponent("link.heic")
+        let link = workspace.chosen.appendingPathComponent("link.heic")
         try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: outside)
         let linked = await call(ToolCatalog.createAssetName, resources(link.path), fake: fake, workspace: workspace)
         #expect(linked.isError)
-        let directory = await call(ToolCatalog.createAssetName, resources(workspace.downloads.path), fake: fake, workspace: workspace)
+        let directory = await call(ToolCatalog.createAssetName, resources(workspace.chosen.path), fake: fake, workspace: workspace)
         #expect(directory.isError)
         #expect(fake.state.withLock { $0.created }.count == 1)
     }
@@ -355,7 +363,7 @@ struct PhotoToolsTests {
         #expect(since.text.contains("are cut") && since.text.contains("\"insertedTotal\":3"))
     }
 
-    @Test("An edit needs its rendered file inside Downloads, valid base64 data, the asset's name and confirm")
+    @Test("An edit needs its rendered file inside a chosen folder, valid base64 data, the asset's name and confirm")
     func editScope() async throws {
         let workspace = try Workspace()
         defer { workspace.remove() }

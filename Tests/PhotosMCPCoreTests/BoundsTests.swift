@@ -144,14 +144,14 @@ struct BoundsTests {
     @Test("Every text the model reads stays under the limit a client cuts at")
     func textsAreShort() {
         #expect(ToolStandard.overlongDescriptions(ToolCatalog.all()).isEmpty)
-        #expect(ToolCatalog.all().count == 22)
+        #expect(ToolCatalog.all().count == 23)
     }
 
     @Test("Every error text stays under the longest error")
     func errorsAreShort() {
         let long = String(repeating: "x", count: 5_000)
         for error: ToolError in [
-            .assetNotFound(long), .assetsNotFound([long]), .outsideDownloads(requested: long), .nameMismatch(kind: "asset", expected: long, present: long),
+            .assetNotFound(long), .assetsNotFound([long]), .outsideChosenFolders(refusal: ChosenFolders(paths: [], canWrite: true).refusal(path: long, prefix: "photos")), .chosenFolderUnavailable(path: long), .nameMismatch(kind: "asset", expected: long, present: long),
             .namesMismatch(kind: "asset", differing: (0..<5).map { NameDifference(position: $0, expected: long, present: long) }, total: 5), .noImage(String(repeating: "y", count: 3_000)),
             .storeFailure(long), .badArgument(name: "a", reason: long), .editNotAllowed(operation: "x", identifiers: [long]),
         ] {

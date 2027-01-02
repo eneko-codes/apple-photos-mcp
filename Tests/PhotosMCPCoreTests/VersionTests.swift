@@ -61,16 +61,17 @@ struct VersionTests {
         #expect(try script().contains("grep -q \"NSPhotoLibraryUsageDescription\""))
     }
 
-    @Test("The entitlements are the sandbox, the Photos library, Downloads and the log folder, and nothing else")
+    @Test("The entitlements are the sandbox, the Photos library, the folders the person chooses and the log folder, and nothing else")
     func entitlements() throws {
         let entitlements = try plist("Resources/entitlements.plist")
         #expect(entitlements["com.apple.security.app-sandbox"] as? Bool == true)
         #expect(entitlements["com.apple.security.personal-information.photos-library"] as? Bool == true)
-        #expect(entitlements["com.apple.security.files.downloads.read-write"] as? Bool == true)
+        #expect(entitlements["com.apple.security.files.user-selected.read-write"] as? Bool == true)
+        #expect(entitlements["com.apple.security.files.bookmarks.app-scope"] as? Bool == true)
         #expect(
             entitlements["com.apple.security.temporary-exception.files.home-relative-path.read-write"] as? [String]
                 == ["/Library/Logs/codes.eneko.mcp/"])
-        #expect(entitlements.count == 4)
+        #expect(entitlements.count == 5)
     }
 
     @Test("The server takes no setting and no argument")
@@ -82,9 +83,9 @@ struct VersionTests {
         #expect(mcp["args"] == nil)
     }
 
-    @Test("The Info.plist explains the Downloads folder")
-    func downloadsDescription() throws {
-        #expect((try plist("Resources/Info.plist")["NSDownloadsFolderUsageDescription"] as? String)?.isEmpty == false)
+    @Test("The Info.plist asks for no folder by name")
+    func noFolderDescription() throws {
+        #expect(try plist("Resources/Info.plist").keys.allSatisfy { !$0.hasSuffix("FolderUsageDescription") })
     }
 
     @Test("The package declares no third-party dependency")

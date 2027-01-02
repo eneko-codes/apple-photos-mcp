@@ -16,10 +16,8 @@ extension PhotoTools {
             throw ToolError.resourceNotFound(type: requestedType ?? "photo", available: available)
         }
         let name = try Self.fileName(requested: requestedName, resource: resource, identifier: identifier)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: downloads.path, isDirectory: &isDirectory), isDirectory.boolValue
-        else { throw ToolError.downloadsUnavailable }
-        let stagingParent = downloads.url.appendingPathComponent(Configuration.stagingFolderName, isDirectory: true)
+        let folder = try files.destination()
+        let stagingParent = folder.appendingPathComponent(Configuration.stagingFolderName, isDirectory: true)
         Self.removeStaleStaging(in: stagingParent)
         let staging = try Self.makeStaging(in: stagingParent)
         defer {
@@ -30,7 +28,7 @@ extension PhotoTools {
             of: identifier, type: type, to: staging.appendingPathComponent(name),
             isNetworkAccessAllowed: network)
         try Task.checkCancellation()
-        let placed = try Self.publish(URL(fileURLWithPath: exported.path), name: name, in: downloads.url)
+        let placed = try Self.publish(URL(fileURLWithPath: exported.path), name: name, in: folder)
         var notices = session.notes + arguments.notices
         if (requestedName ?? resource.filename) != name {
             notices.append("The file name was changed to \"\(ToolStandard.echo(name))\": a name holds no slash, colon, control character or leading dot.")
@@ -75,10 +73,10 @@ extension PhotoTools {
             let target = folder.appendingPathComponent(candidate)
             if link(staged.path, target.path) == 0 { return target }
             guard errno == EEXIST else {
-                throw ToolError.storeFailure("the exported file could not be placed in Downloads (error \(errno))")
+                throw ToolError.storeFailure("the exported file could not be placed in the chosen folder (error \(errno))")
             }
         }
-        throw ToolError.storeFailure("no free name for \"\(ToolStandard.echo(name))\" in Downloads after \(Configuration.exportNameAttempts) tries")
+        throw ToolError.storeFailure("no free name for \"\(ToolStandard.echo(name))\" in the chosen folder after \(Configuration.exportNameAttempts) tries")
     }
 
     static func makeStaging(in parent: URL) throws -> URL {
@@ -90,7 +88,7 @@ extension PhotoTools {
                 return staging
             }
         }
-        throw ToolError.downloadsUnavailable
+        throw ToolError.chosenFolderUnavailable(path: parent.deletingLastPathComponent().path)
     }
 
     static func removeStaleStaging(in folder: URL) {
@@ -105,7 +103,7 @@ extension PhotoTools {
     }
 
     func createAsset(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
-        let resources = try arguments.resources(downloads: downloads)
+        let resources = try arguments.resources(files: files)
         let choice = try arguments.optionalName("originalResourceChoice", in: PhotoNames.originalResourceChoice)
         let edits = try arguments.assetEdits()
         let created = try await session.editing.createAsset(
@@ -169,7 +167,7 @@ extension PhotoTools {
     }
 
     func editAsset(_ arguments: Arguments, _ session: CallSession) async throws -> ToolReply {
-        let path = try downloads.resolve(try arguments.requiredString("fileURL"), argument: "fileURL")
+        let path = try files.resolve(try arguments.requiredString("fileURL"), argument: "fileURL")
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path.path, isDirectory: &isDirectory), !isDirectory.boolValue
         else { throw ToolError.notARegularFile(path.path) }
