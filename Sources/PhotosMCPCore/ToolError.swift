@@ -42,6 +42,7 @@ public enum ToolError: Error, Equatable {
     case imageTooLarge(bytes: Int)
     case noFolderChosen
     case chosenFolderUnavailable(path: String)
+    case aliasNotFollowed(FinderAlias.Problem)
     case unsupportedHere(String)
 
     public var message: String {
@@ -209,6 +210,9 @@ public enum ToolError: Error, Equatable {
             return """
                 The image is \(bytes) bytes even at the lowest quality, above the \(Configuration.imageByteLimit) a result may carry. Ask for a smaller targetSize.
                 """
+
+        case .aliasNotFollowed(let problem):
+            return FinderAlias.explanation(of: problem, chooser: "photos" + ChosenFolders.toolSuffix)
 
         case .noFolderChosen:
             return ChosenFolders.noneChosen(prefix: "photos")
